@@ -3,21 +3,28 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { addDays, isValid, parseISO } from "date-fns";
 import {
-  Bike, BookmarkPlus, Car, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Footprints, Gauge, History, MapPin, MapPinned, Merge, MoreHorizontal, Pencil, Plane, Plus, Route, Split,
+  Bike, BookmarkPlus, CalendarPlus, Car, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, ExternalLink, Footprints, Gauge, History, MapPin, MapPinned, Merge, MoreHorizontal, NotebookPen, Pencil, Plane, Plus, Route, Split,
   Timer, TrainFront, Trash2, TrendingDown, TrendingUp, type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { api, queryClient, useUser, type PointStats, type Trip, type TripMode, type Visit } from "../lib/api";
-import { dayBounds, dayKey, distance, duration, longDate, modeLabel, speed, time } from "../lib/format";
-import { summarize, tripStats, useFamily, useMonthDays, usePlaces, usePoints, useTimeline, type TripStats } from "../lib/data";
+import { api, queryClient, refreshLocationData, useUser, type PointStats, type Trip, type TripMode, type Visit } from "../lib/api";
+import { dayBounds, dayKey, distance, duration, longDate, modeLabel, shortLength, speed, time } from "../lib/format";
+import { summarize, tripStats, useFamily, useMonthDays, usePlaces, usePoints, useTimeline, useToday, type TripStats } from "../lib/data";
 import { usePrefs } from "../lib/prefs";
 import { filterRows, pathSegments, useViz } from "../lib/viz";
 import MapView from "../components/MapView";
-import { DatePicker, Popover, RangePicker, Select, type Range } from "../components/controls";
+import type { Range } from "../lib/range";
+import { copyText } from "../lib/clipboard";
+import { osmUrl } from "../lib/links";
+import { DatePicker, Popover, RangePicker, Select } from "../components/controls";
+import { MenuItem } from "../components/MenuItem";
+import { useVisitEdit } from "./timeline/useVisitEdit";
+import { AddVisitDialog } from "./timeline/AddVisitDialog";
+import { Memories, PeriodMenu, RemovedVisits } from "./timeline/PeriodTools";
 import { PlaceDialog, PlaceIcon, type PlaceDraft } from "../components/places";
 import { PhotoGallery, photoUrl, usePhotos, type Photo } from "../components/Photos";
 import { AreaChart } from "../components/Chart";
-import { Avatar, Button, cn, Dialog, EmptyState, ErrorState, Field, Input, Notice, Segmented, Skeleton, useToast } from "../components/ui";
+import { Avatar, Button, cn, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, Notice, Segmented, Skeleton, Textarea, useToast } from "../components/ui";
 
 export const modeIcons: Record<TripMode, LucideIcon> = { walk: Footprints, cycle: Bike, drive: Car, train: TrainFront, flight: Plane, unknown: CircleHelp };
 
@@ -34,7 +41,7 @@ export default function TimelinePage() {
   const me = useUser();
   const params = useParams();
   const [search] = useSearchParams();
-  const todayKey = dayKey(new Date());
+  const todayKey = useToday();
 
   // Two modes: a single day (/timeline/2026-09-30) or any range, with times (?from=&to=).
   const qFrom = Number(search.get("from")), qTo = Number(search.get("to"));
@@ -57,7 +64,14 @@ export default function TimelinePage() {
   const [active, setActive] = useState<number | null>(null);
   const [activeTrip, setActiveTrip] = useState<number | null>(null);
   const [editing, setEditing] = useState<Visit | null>(null);
+  const [addingOn, setAddingOn] = useState<string | null>(null); // day to add a missed visit to
   const editVisit = useVisitEdit();
+  const toast = useToast();
+  const [removing, setRemoving] = useState<Visit | null>(null); // a visit added by hand, waiting for confirmation
+  const removeManual = useMutation({
+    mutationFn: (v: Visit) => api(`/visits/${v.start}`, { method: "DELETE" }),
+    onSuccess: () => { refreshLocationData(); setRemoving(null); toast("success", t("addVisit.removed")); },
+  });
   const [focus, setFocus] = useState<{ lon: number; lat: number; zoom?: number; key: number } | null>(null);
   const [located, setLocated] = useState<(Photo & { key: number }) | null>(null); // photo whose spot is highlighted on the map
   // pinStart: the visit to pin to the place once it's saved (from the edit dialog).
@@ -87,7 +101,7 @@ export default function TimelinePage() {
     if (rangeMode) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el.closest("input, textarea, [role=grid], [role=slider], [role=spinbutton], [role=radiogroup]") || e.metaKey || e.ctrlKey) return;
+      if (el.closest("input, textarea, [role=grid], [role=slider], [role=spinbutton], [role=radiogroup]") || document.querySelector("dialog[open]") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowLeft") shift(-1);
       if (e.key === "ArrowRight" && day < todayKey) shift(1);
       if (e.key === "t") goDay(todayKey);
@@ -191,9 +205,12 @@ export default function TimelinePage() {
               <Button variant="secondary" size="icon" onClick={() => shift(1)} disabled={day >= todayKey} aria-label={t("timeline.nextDay")} title="→"><ChevronRight className="size-5" /></Button>
             </div>
           )}
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex min-h-8 items-center justify-between gap-2">
             <p className="truncate text-base font-semibold">{rangeMode ? t("timeline.rangeTitle") : day === todayKey ? t("timeline.today") : longDate(parseISO(day))}</p>
-            {!rangeMode && day !== todayKey && <button className="shrink-0 rounded-full bg-primary-subtle px-2.5 py-0.5 text-xs font-medium text-primary hover:brightness-95" onClick={() => goDay(todayKey)}>{t("timeline.today")}</button>}
+            <span className="flex shrink-0 items-center gap-1.5">
+              {!rangeMode && day !== todayKey && <button className="shrink-0 rounded-full bg-primary-subtle px-2.5 py-0.5 text-xs font-medium text-primary hover:brightness-95" onClick={() => goDay(todayKey)}>{t("timeline.today")}</button>}
+              {!viewUser && !empty && <PeriodMenu from={from} to={to} day={!rangeMode} onAddVisit={() => setAddingOn(dayKey(from))} />}
+            </span>
           </div>
           {!empty && (
             <div className="grid grid-cols-3 gap-2">
@@ -224,7 +241,12 @@ export default function TimelinePage() {
               icon={History}
               title={t("timeline.emptyTitle")}
               body={pointStats.data?.count ? t("timeline.emptyBodyHasData") : t("timeline.emptyBody")}
-              action={pointStats.data?.last ? <Button size="sm" onClick={() => goDay(dayKey(pointStats.data!.last!))}>{t("timeline.jumpLatest")}</Button> : undefined}
+              action={
+                <span className="flex flex-wrap justify-center gap-2">
+                  {pointStats.data?.last && <Button size="sm" onClick={() => goDay(dayKey(pointStats.data!.last!))}>{t("timeline.jumpLatest")}</Button>}
+                  {!viewUser && !rangeMode && <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => setAddingOn(day)}>{t("addVisit.title")}</Button>}
+                </span>
+              }
             />
           ) : groups.length === 0 ? (
             <p className="p-6 text-sm text-muted">{t("timeline.processing")}</p>
@@ -248,7 +270,7 @@ export default function TimelinePage() {
                         onSave={() => setDraft({ lat: e.v.lat, lon: e.v.lon, name: e.v.name })}
                         onEdit={() => setEditing(e.v)}
                         onMerge={nextOf(e.v) ? () => editVisit(e.v, { merge_to: nextOf(e.v).end }, t("timeline.merged")) : undefined}
-                        onDelete={() => editVisit(e.v, { hidden: true }, t("timeline.deleted"))} />
+                        onDelete={() => (e.v.manual ? setRemoving(e.v) : editVisit(e.v, { hidden: true }, t("timeline.deleted")))} />
                     ) : (
                       <TripItem key={`t${e.t.id}`} trip={e.t} units={units} clock={clock} editable={!viewUser}
                         open={activeTrip === e.t.id} onToggle={() => toggleTrip(e.t.id)} onHover={(on) => setHoverTrip(on ? e.t.id : null)} stats={activeTrip === e.t.id ? stats : null} />
@@ -258,6 +280,8 @@ export default function TimelinePage() {
               </section>
             ))
           )}
+          {!viewUser && !loading && <RemovedVisits from={from} to={to} />}
+          {!viewUser && !rangeMode && !loading && <Memories day={day} units={units} onOpen={goDay} />}
           {groups.length > shownDays && (
             <div ref={more} className="flex items-center justify-center gap-3 p-4 text-sm text-muted">
               <span>{t("timeline.daysShown", { shown: shownDays, total: groups.length })}</span>
@@ -286,34 +310,14 @@ export default function TimelinePage() {
           if (v) selectVisit(v, true);
         }}
       />
-      <PlaceDialog draft={draft} onClose={() => setDraft(null)} onSaved={(p) => draft?.pinStart && editVisit({ start: draft.pinStart } as Visit, { place_id: p.id })} />
+      <PlaceDialog draft={draft} onClose={() => setDraft(null)} onSaved={(p) => draft?.pinStart && editVisit({ start: draft.pinStart }, { place_id: p.id })} />
+      <AddVisitDialog day={addingOn} onClose={() => setAddingOn(null)} />
+      <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} onConfirm={() => removing && removeManual.mutate(removing)} loading={removeManual.isPending}
+        title={t("addVisit.removeTitle")} body={t("addVisit.removeBody")} confirmLabel={t("common.delete")} />
       <VisitDialog visit={editing} onClose={() => setEditing(null)}
         onNewPlace={(v) => { setEditing(null); setDraft({ lat: v.lat, lon: v.lon, name: v.custom_name || v.name, pinStart: v.start }); }} />
     </div>
   );
-}
-
-type VisitPatch = { name?: string; place_id?: number; hidden?: boolean; merge_to?: number };
-
-/** Saves a correction to a visit; with `done`, shows a toast that offers to undo it. */
-function useVisitEdit() {
-  const { t } = useTranslation();
-  const toast = useToast();
-  const m = useMutation({
-    mutationFn: ({ start, patch }: { start: number; patch: VisitPatch }) => api("/visits", { method: "PATCH", body: { start, ...patch } }),
-    onSuccess: () => ["timeline", "insights", "places", "visit-search"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })),
-  });
-  return (v: Visit, patch: VisitPatch, done?: string) => {
-    // The inverse of this patch, from what the visit looks like now.
-    const undo: VisitPatch = {};
-    if ("hidden" in patch) undo.hidden = false;
-    if ("merge_to" in patch) undo.merge_to = v.merged_to ?? 0;
-    if ("name" in patch) undo.name = v.custom_name ?? "";
-    if ("place_id" in patch) undo.place_id = v.no_place ? -1 : (v.pinned_place ?? 0);
-    m.mutate({ start: v.start, patch }, {
-      onSuccess: () => done && toast("success", done, { label: t("timeline.undo"), run: () => m.mutate({ start: v.start, patch: undo }) }),
-    });
-  };
 }
 
 function VisitItem({ v, bounds, active, clock, editable, onSelect, onSave, onEdit, onMerge, onDelete }: {
@@ -338,12 +342,12 @@ function VisitItem({ v, bounds, active, clock, editable, onSelect, onSave, onEdi
   // Clip to the day shown, like a paper diary: a night at home reads 00:00 – 07:50.
   const start = Math.max(v.start, bounds[0]);
   const end = Math.min(v.end, bounds[1]);
-  const item = (Icon: LucideIcon, label: string, run: () => void, danger = false) => (
-    <button onClick={() => { setMenu(false); run(); }} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-surface-2", danger && "text-danger")}>
-      <Icon className="size-4" aria-hidden />
-      {label}
-    </button>
-  );
+  const toast = useToast();
+  const item = (icon: LucideIcon, label: string, run: () => void, danger = false) => <MenuItem icon={icon} label={label} danger={danger} onClick={() => { setMenu(false); run(); }} />;
+  const copy = async () => {
+    const ok = await copyText(`${v.lat.toFixed(6)}, ${v.lon.toFixed(6)}`);
+    toast(ok ? "success" : "error", t(ok ? "common.copied" : "common.copyFailed"));
+  };
   const reveal = "md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100";
   // Long stays at an unsaved spot are worth naming: one tap makes them a place everywhere (they would otherwise be named differently each day).
   const nudge = editable && !v.place_id && !v.custom_name && end - start >= 30 * 60_000;
@@ -358,11 +362,13 @@ function VisitItem({ v, bounds, active, clock, editable, onSelect, onSave, onEdi
             <span className="flex items-center gap-1.5">
               <span className="truncate font-medium">{title}</span>
               {v.edited && <Pencil className="size-3 shrink-0 text-subtle" aria-label={t("timeline.edited")} />}
+              {v.manual && <CalendarPlus className="size-3 shrink-0 text-subtle" aria-label={t("addVisit.byHand")} />}
             </span>
             {sub && <span className="block truncate text-sm text-muted">{sub}</span>}
             <span className="mt-0.5 block text-sm text-subtle tabular-nums">
               {time(start, clock)} – {end === bounds[1] ? (clock === "12h" ? "12:00 AM" : "24:00") : time(end, clock)} · {duration(end - start)}
             </span>
+            {v.note && <span className="mt-1 block text-sm break-words whitespace-pre-line text-fg">{v.note}</span>}
           </span>
         </button>
         {nudge && (
@@ -383,8 +389,11 @@ function VisitItem({ v, bounds, active, clock, editable, onSelect, onSave, onEdi
             </Button>
             <Popover anchor={menuBtn} open={menu} onClose={() => setMenu(false)} align="end" className="w-60 p-1.5">
               {item(Pencil, t("timeline.rename"), onEdit)}
+              {item(NotebookPen, t(v.note ? "timeline.editNoteAction" : "timeline.addNote"), onEdit)}
               {onMerge && item(Merge, t("timeline.merge"), onMerge)}
               {!!v.merged_to && item(Split, t("timeline.unmerge"), () => editVisit(v, { merge_to: 0 }, t("timeline.unmerged")))}
+              {item(Copy, t("common.copyCoordinates"), copy)}
+              <MenuItem icon={ExternalLink} label={t("common.openInOsm")} href={osmUrl(v.lat, v.lon)} onClick={() => setMenu(false)} />
               <div className="my-1 h-px bg-border" />
               {item(Trash2, t("timeline.delete"), onDelete, true)}
             </Popover>
@@ -395,21 +404,23 @@ function VisitItem({ v, bounds, active, clock, editable, onSelect, onSave, onEdi
   );
 }
 
-/** Rename a visit and/or say which saved place it really was. */
+/** Rename a visit, say which saved place it really was, or write a note about it. */
 function VisitDialog({ visit, onClose, onNewPlace }: { visit: Visit | null; onClose: () => void; onNewPlace: (v: Visit) => void }) {
   const { t } = useTranslation();
   const places = usePlaces();
   const editVisit = useVisitEdit();
   const [name, setName] = useState("");
   const [place, setPlace] = useState("auto");
+  const [note, setNote] = useState("");
   useEffect(() => {
     if (!visit) return;
     setName(visit.custom_name ?? "");
+    setNote(visit.note ?? "");
     setPlace(visit.no_place ? "none" : visit.pinned_place ? String(visit.pinned_place) : "auto");
   }, [visit]);
   const save = () => {
     if (!visit) return;
-    editVisit(visit, { name: name.trim(), place_id: place === "auto" ? 0 : place === "none" ? -1 : Number(place) }, t("timeline.saved"));
+    editVisit(visit, { name: name.trim(), note: note.trim(), place_id: place === "auto" ? 0 : place === "none" ? -1 : Number(place) }, t("timeline.saved"));
     onClose();
   };
   const sorted = [...(places.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -439,6 +450,9 @@ function VisitDialog({ visit, onClose, onNewPlace }: { visit: Visit | null; onCl
                 { value: "none", label: t("timeline.placeNone"), hint: t("timeline.placeNoneHint"), icon: <CircleHelp className="size-4 text-subtle" /> },
               ]} />
             )}
+          </Field>
+          <Field label={t("timeline.note")} hint={t("timeline.noteHint")}>
+            {(id, d) => <Textarea id={id} aria-describedby={d} rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />}
           </Field>
           <p className="text-xs text-subtle">{t("timeline.editNote")}</p>
           <button type="submit" hidden />
@@ -512,7 +526,7 @@ function TripItem({ trip, units, clock, editable, open, onToggle, onHover, stats
 function TripDetails({ trip, stats, units, clock }: { trip: Trip; stats: TripStats | null; units: "metric" | "imperial"; clock: "24h" | "12h" }) {
   const { t } = useTranslation();
   const ms = trip.end - trip.start;
-  const alt = (m: number) => (units === "imperial" ? `${Math.round(m * 3.28084)} ft` : `${Math.round(m)} m`);
+  const alt = (m: number) => shortLength(m, units);
   const tiles: [LucideIcon, string, string][] = [
     [Gauge, t("timeline.avgSpeed"), speed(ms > 0 ? trip.distance / (ms / 1000) : 0, units)],
     [Gauge, t("timeline.topSpeed"), stats?.speed.length ? speed(stats.topSpeed, units) : "–"],

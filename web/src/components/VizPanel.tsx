@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { RotateCcw } from "lucide-react";
 import type { Prefs } from "../lib/api";
-import { duration, speed as fmtSpeed } from "../lib/format";
+import { duration, number, shortLength, speed as fmtSpeed } from "../lib/format";
+import { locale } from "../lib/i18n";
 import {
   ACC_CAP, activeFilters, ALT_STOPS, BANDS, resetFilters, SPEED_CAP, SPEED_STOPS, TIME_STOPS,
   vizStats, type Extent, type Filtered, type Motion, type Stop, type Viz,
@@ -31,13 +32,13 @@ export function Legend({ viz, ext, units, clock, className }: { viz: Viz; ext: E
   } else if (viz.color === "time") {
     stops = TIME_STOPS;
     const at = (f: number) => new Date(ext.from + (ext.to - ext.from) * f);
-    const fmt = (d: Date) => (ext.to - ext.from > 36 * 3600_000 ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: clock === "12h" }));
+    const fmt = (d: Date) => (ext.to - ext.from > 36 * 3600_000 ? d.toLocaleDateString(locale(), { day: "numeric", month: "short" }) : d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: clock === "12h" }));
     labels = [fmt(at(0)), "", fmt(at(0.5)), "", fmt(at(1))];
     title = t("map.viz.time");
   } else {
     if (ext.altMin == null || ext.altMax == null) return <p className={cn("text-xs text-muted", className)}>{t("map.viz.noAltitude")}</p>;
     stops = ALT_STOPS;
-    const m = (f: number) => `${Math.round(ext.altMin! + (ext.altMax! - ext.altMin!) * f)} m`;
+    const m = (f: number) => shortLength(ext.altMin! + (ext.altMax! - ext.altMin!) * f, units);
     labels = [m(0), m(0.33), m(0.66), m(1)];
     title = t("map.viz.altitude");
   }
@@ -152,7 +153,7 @@ export function VizControls({ viz, onChange, ext, units, clock, shown, total }: 
         }
       >
         <p className="mb-3 text-sm tabular-nums" aria-live="polite">
-          {t("map.viz.showing", { shown: shown.toLocaleString(), total: total.toLocaleString() })}
+          {t("map.viz.showing", { shown: number(shown), total: number(total) })}
         </p>
         <div className="mb-3 flex flex-wrap gap-1.5">
           {presets.map((p) => {
@@ -183,8 +184,8 @@ export function VizControls({ viz, onChange, ext, units, clock, shown, total }: 
         <Row label={t("map.viz.hourTo")} value={viz.hourTo >= 24 ? t("map.viz.endOfDay") : hourLabel(viz.hourTo, clock)}>
           <Slider label={t("map.viz.hourTo")} min={0} max={24} step={1} value={viz.hourTo} format={(v) => (v >= 24 ? t("map.viz.endOfDay") : hourLabel(v, clock))} onChange={(v) => set({ hourTo: v })} />
         </Row>
-        <Row label={t("map.viz.maxAcc")} value={viz.maxAcc >= ACC_CAP ? t("map.viz.anyAcc") : `±${Math.round(viz.maxAcc)} m`}>
-          <Slider label={t("map.viz.maxAcc")} min={5} max={ACC_CAP} step={5} value={viz.maxAcc} format={(v) => (v >= ACC_CAP ? t("map.viz.anyAcc") : `±${v} m`)} onChange={(v) => set({ maxAcc: v })} />
+        <Row label={t("map.viz.maxAcc")} value={viz.maxAcc >= ACC_CAP ? t("map.viz.anyAcc") : `±${shortLength(viz.maxAcc, units)}`}>
+          <Slider label={t("map.viz.maxAcc")} min={5} max={ACC_CAP} step={5} value={viz.maxAcc} format={(v) => (v >= ACC_CAP ? t("map.viz.anyAcc") : `±${shortLength(v, units)}`)} onChange={(v) => set({ maxAcc: v })} />
         </Row>
         <div className="mt-3">
           <Segmented<Motion>

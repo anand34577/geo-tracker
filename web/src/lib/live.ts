@@ -1,10 +1,17 @@
 import { useEffect } from "react";
-import { queryClient, type Point } from "./api";
+import { queryClient, refreshLocationData, type Point } from "./api";
 
 /** Subscribes to server events for the signed-in user and refreshes cached data. */
 export function useLiveUpdates() {
   useEffect(() => {
     const es = new EventSource("/api/v1/live");
+    // The browser reconnects by itself, but events sent meanwhile (sleep, no signal) are gone: catch up.
+    let dropped = false;
+    es.onerror = () => { dropped = true; };
+    es.onopen = () => {
+      if (dropped) refreshLocationData();
+      dropped = false;
+    };
     es.addEventListener("point", (e) => {
       const { point } = JSON.parse((e as MessageEvent).data) as { point: Point };
       queryClient.setQueryData(["latest"], point);
@@ -17,8 +24,7 @@ export function useLiveUpdates() {
       const { from } = JSON.parse((e as MessageEvent).data) as { from: number };
       // Rebuilt from `from` onward: only own timeline ranges ending after it change.
       queryClient.invalidateQueries({ queryKey: ["timeline"], predicate: (q) => !q.queryKey[3] && Number(q.queryKey[2]) >= from });
-      queryClient.invalidateQueries({ queryKey: ["places"] });
-      queryClient.invalidateQueries({ queryKey: ["insights"] });
+      ["places", "place-visits", "insights", "removed", "memories"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
     });
     es.addEventListener("family", () => {
       queryClient.invalidateQueries({ queryKey: ["family"] });

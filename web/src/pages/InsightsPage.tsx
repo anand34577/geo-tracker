@@ -1,30 +1,51 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { addDays, endOfMonth, endOfYear, format, parseISO, startOfDay, startOfWeek, subDays } from "date-fns";
 import { BarChart3, Building2, CalendarCheck2, ChevronRight, Clock, Globe2, MapPin, Route, Sparkles, Trophy, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, type InsightPlace, type Insights } from "../lib/api";
 import { dayKey, distance, duration, longDate, modeLabel, number } from "../lib/format";
-import { tz, useDays, useMonthDays } from "../lib/data";
+import { tz, useDays, useMonthDays, useToday } from "../lib/data";
 import { usePrefs } from "../lib/prefs";
-import i18n from "../lib/i18n";
-import { RangePicker, presetRange, type Range } from "../components/controls";
+import { locale } from "../lib/i18n";
+import { presetRange, presets, previousRange, type Range } from "../lib/range";
+import { RangePicker } from "../components/controls";
 import { PlaceIcon } from "../components/places";
 import { EmptyState, ErrorState, Skeleton, cn, pageClass } from "../components/ui";
 import { modeIcons } from "./TimelinePage";
 
+/** The period lives in the URL, so going to a day and back (or reloading) keeps it. */
+function useUrlRange(fallback: string): [Range, (r: Range) => void] {
+  const [params, setParams] = useSearchParams();
+  const today = useToday();
+  const preset = params.get("range"), from = Number(params.get("from")), to = Number(params.get("to"));
+  const range = useMemo<Range>(
+    () => (from > 0 && to > from ? { from, to } : presetRange(presets.some((p) => p.id === preset) ? preset! : fallback)),
+    [preset, from, to, fallback, today], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const set = (r: Range) => setParams(r.preset ? { range: r.preset } : { from: String(r.from), to: String(r.to) }, { replace: true });
+  return [range, set];
+}
+
+const useInsights = (range: Range | null) =>
+  useQuery({
+    queryKey: ["insights", range?.from, range?.to],
+    queryFn: () => api<Insights>(`/insights?from=${range!.from}&to=${range!.to}&tz=${encodeURIComponent(tz)}`),
+    enabled: !!range,
+  });
+
 export default function InsightsPage() {
   const { t } = useTranslation();
   const { units } = usePrefs();
-  const [range, setRange] = useState<Range>(() => presetRange("thisMonth"));
+  const [range, setRange] = useUrlRange("thisMonth");
   const [month, setMonth] = useState(new Date());
   const marked = useMonthDays(month);
-  const q = useQuery({
-    queryKey: ["insights", range.from, range.to],
-    queryFn: () => api<Insights>(`/insights?from=${range.from}&to=${range.to}&tz=${encodeURIComponent(tz)}`),
-  });
+  const q = useInsights(range);
   const d = q.data;
+  // Compared only when the earlier period has data too: "+100%" against nothing says nothing.
+  const before = useInsights(useMemo(() => previousRange(range), [range])).data;
+  const change = (now: number, then: number | undefined) => (before?.days_tracked && then ? Math.round(((now - then) / then) * 100) : undefined);
 
   return (
     <div className={pageClass}>
@@ -51,10 +72,10 @@ export default function InsightsPage() {
       ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi icon={Route} label={t("summary.distance")} value={distance(d.distance, units)} />
-            <Kpi icon={Clock} label={t("insights.movingTime")} value={duration(d.moving_ms)} />
-            <Kpi icon={MapPin} label={t("insights.placesVisited")} value={number(d.places)} sub={t("insights.visitsCount", { count: d.visits })} />
-            <Kpi icon={CalendarCheck2} label={t("insights.daysTracked")} value={number(d.days_tracked)} sub={t("insights.countriesCount", { count: d.countries.length })} />
+            <Kpi icon={Route} label={t("summary.distance")} value={distance(d.distance, units)} change={change(d.distance, before?.distance)} />
+            <Kpi icon={Clock} label={t("insights.movingTime")} value={duration(d.moving_ms)} change={change(d.moving_ms, before?.moving_ms)} />
+            <Kpi icon={MapPin} label={t("insights.placesVisited")} value={number(d.places)} sub={t("insights.visitsCount", { count: d.visits })} change={change(d.places, before?.places)} />
+            <Kpi icon={CalendarCheck2} label={t("insights.daysTracked")} value={number(d.days_tracked)} sub={d.countries.length > 0 ? t("insights.countriesCount", { count: d.countries.length }) : undefined} />
           </div>
 
           <Card title={t("insights.distanceOverTime")} icon={BarChart3}>
@@ -161,7 +182,7 @@ export default function InsightsPage() {
 
 const regionNames = (() => {
   try {
-    return new Intl.DisplayNames([i18n.language], { type: "region" });
+    return new Intl.DisplayNames([locale()], { type: "region" });
   } catch {
     return null;
   }
@@ -172,7 +193,8 @@ export const flag = (code: string) => (/^[A-Z]{2}$/i.test(code) ? String.fromCod
 /** Saved places open on the Places map; other spots open the day you were last there. */
 export const placeLink = (p: InsightPlace) => (p.place_id ? `/places?place=${p.place_id}` : `/timeline/${dayKey(p.last)}`);
 
-export function Kpi({ icon: Icon, label, value, sub }: { icon: LucideIcon; label: string; value: string; sub?: string }) {
+export function Kpi({ icon: Icon, label, value, sub, change }: { icon: LucideIcon; label: string; value: string; sub?: string; /** % against the period before. */ change?: number }) {
+  const { t } = useTranslation();
   return (
     <div className="gt-rise group relative overflow-hidden rounded-2xl border border-border bg-surface p-4 shadow-card transition-shadow hover:shadow-pop">
       <span className="pointer-events-none absolute -top-10 -right-10 size-28 rounded-full bg-primary/5 transition-transform duration-300 group-hover:scale-125" aria-hidden />
@@ -181,7 +203,12 @@ export function Kpi({ icon: Icon, label, value, sub }: { icon: LucideIcon; label
         {label}
       </div>
       <p className="relative mt-3 text-[1.65rem] leading-none font-semibold tracking-tight tabular-nums">{value}</p>
-      {sub && <p className="relative mt-1.5 text-xs text-subtle">{sub}</p>}
+      {(sub || change != null) && (
+        <p className="relative mt-1.5 flex flex-wrap gap-x-2 text-xs text-subtle">
+          {sub && <span>{sub}</span>}
+          {change != null && <span title={t("insights.vsPrevious")} className="tabular-nums">{change === 0 ? t("insights.same") : t("insights.change", { pct: `${change > 0 ? "+" : "−"}${Math.abs(change)}%` })}</span>}
+        </p>
+      )}
     </div>
   );
 }
@@ -213,7 +240,7 @@ function Bars({ daily, range, units }: { daily: Insights["daily"]; range: Range;
       const k = unit === "day" ? format(d, "yyyy-MM-dd") : unit === "week" ? format(startOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd") : format(d, "yyyy-MM");
       if (out.at(-1)?.key !== k) {
         out.push({ key: k, day: unit === "day" ? k : undefined, distance: 0,
-          label: unit === "month" ? d.toLocaleDateString(i18n.language, { month: "short", year: "2-digit" }) : d.toLocaleDateString(i18n.language, { day: "numeric", month: "short" }) });
+          label: unit === "month" ? d.toLocaleDateString(locale(), { month: "short", year: "2-digit" }) : d.toLocaleDateString(locale(), { day: "numeric", month: "short" }) });
       }
       out.at(-1)!.distance += byDay.get(format(d, "yyyy-MM-dd"))?.distance ?? 0;
     }

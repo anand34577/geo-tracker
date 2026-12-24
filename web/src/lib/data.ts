@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { dayKey } from "./format";
 import { api, type FamilyPerson, type Group, type Place, type Point, type PointRow, type PointsResponse, type Timeline } from "./api";
 
 const GAP_MS = 60 * 60 * 1000;
@@ -43,6 +45,18 @@ export function summarize(tl: Timeline | undefined) {
   };
 }
 
+// Tabs stay open for days (a wall tablet, a pinned tab): "today" has to move on at midnight.
+const watchDay = (changed: () => void) => {
+  const id = setInterval(changed, 30_000);
+  document.addEventListener("visibilitychange", changed);
+  return () => {
+    clearInterval(id);
+    document.removeEventListener("visibilitychange", changed);
+  };
+};
+/** The current local day (yyyy-MM-dd); re-renders when it changes. */
+export const useToday = () => useSyncExternalStore(watchDay, () => dayKey(Date.now()));
+
 export const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Points per local day (yyyy-MM-dd → count) for calendar dots and the activity heatmap. */
@@ -60,6 +74,7 @@ export function useMonthDays(month: Date) {
   const to = new Date(month.getFullYear(), month.getMonth() + 2, 0, 23, 59, 59).getTime();
   return useDays(from, to).data;
 }
+
 /** Great-circle distance in meters. */
 export function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = Math.PI / 180, a = Math.sin(((lat2 - lat1) * r) / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lon2 - lon1) * r) / 2) ** 2;

@@ -1,6 +1,6 @@
 import { format as fmt } from "date-fns";
 import type { Prefs, TripMode } from "./api";
-import i18n from "./i18n";
+import i18n, { locale } from "./i18n";
 import { cachedPrefs } from "./prefs";
 
 // Callers without the prefs at hand still get the user's 12h/24h choice.
@@ -11,7 +11,12 @@ export function distance(m: number, units: Prefs["units"] = "metric"): string {
     const mi = m / 1609.344;
     return mi < 0.1 ? `${Math.round(m * 3.28084)} ft` : `${mi < 10 ? mi.toFixed(1) : Math.round(mi)} mi`;
   }
-  return m < 1000 ? `${Math.round(m)} m` : `${m < 10_000 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
+  return Math.round(m) < 1000 ? `${Math.round(m)} m` : `${m < 10_000 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
+}
+
+/** Short lengths that stay in meters or feet: altitude, accuracy, a place's radius. */
+export function shortLength(m: number, units: Prefs["units"] = "metric"): string {
+  return units === "imperial" ? `${Math.round(m * 3.28084)} ft` : `${Math.round(m)} m`;
 }
 
 export function speed(ms: number, units: Prefs["units"] = "metric"): string {
@@ -31,14 +36,14 @@ export function time(ts: number, clock: Prefs["clock"] = clockPref()): string {
 }
 
 export function dateTime(ts: number, clock: Prefs["clock"] = clockPref()): string {
-  return fmt(ts, clock === "12h" ? "d MMM yyyy, h:mm a" : "d MMM yyyy, HH:mm");
+  return `${new Date(ts).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" })}, ${time(ts, clock)}`;
 }
 
 export function longDate(d: Date): string {
-  return d.toLocaleDateString(i18n.language, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return d.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 
-const rtf = () => new Intl.RelativeTimeFormat(i18n.language, { numeric: "auto" });
+const rtf = () => new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
 
 export function ago(ts: number): string {
   const s = Math.round((ts - Date.now()) / 1000);
@@ -59,7 +64,7 @@ export function bytes(n: number): string {
   return `${n < 10 && i > 0 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
 }
 
-export const number = (n: number) => n.toLocaleString(i18n.language);
+export const number = (n: number) => n.toLocaleString(locale());
 
 export const modeLabel = (m: TripMode) => i18n.t(`mode.${m}`);
 

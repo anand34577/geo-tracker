@@ -4,17 +4,21 @@ import { useQuery } from "@tanstack/react-query";
 import { BatteryMedium, CalendarDays, Check, ChevronDown, Clock3, Copy, Crosshair, Gauge, LocateFixed, MapPin, Mountain, Navigation, Radio, Smartphone, Upload, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, rowToPoint, type Device, type FamilyPerson, type PointRow, type PointStats, type Visit } from "../lib/api";
-import { ago, dateTime, dayKey, distance, duration, speed } from "../lib/format";
-import { summarize, useFamily, useLatest, useMonthDays, usePlaces, usePoints, useTimeline } from "../lib/data";
+import { ago, dateTime, dayKey, distance, duration, number, shortLength, speed, time } from "../lib/format";
+import { summarize, useFamily, useLatest, useMonthDays, usePlaces, usePoints, useTimeline, useToday } from "../lib/data";
 import { usePrefs } from "../lib/prefs";
 import { filterRows, pathSegments, useViz } from "../lib/viz";
 import MapView, { defaultLayers, type LayerToggles, type MapPerson } from "../components/MapView";
-import { RangePicker, presetRange, type Range } from "../components/controls";
+import { copyText } from "../lib/clipboard";
+import { presetRange, type Range } from "../lib/range";
+import { RangePicker } from "../components/controls";
 import { Playback } from "../components/Playback";
 import { Insights } from "../components/VizPanel";
 import { AddressSearch } from "../components/AddressSearch";
 import { Avatar, Button, Skeleton, cn, useToast } from "../components/ui";
 
+/** Height (px) of playback + summary card on phones once loaded; the map may be fitted while they are still skeletons. */
+const CARDS_MIN = 340;
 const LAYERS_KEY = "gt-layers";
 function savedLayers(): LayerToggles {
   try {
@@ -28,7 +32,10 @@ export default function MapPage() {
   const { t } = useTranslation();
   const toast = useToast();
   const { units, clock } = usePrefs();
-  const [range, setRange] = useState<Range>(() => presetRange("today"));
+  const [chosen, setRange] = useState<Range>(() => presetRange("today"));
+  const today = useToday();
+  // "Today" and friends are worked out again when the date changes.
+  const range = useMemo(() => (chosen.preset ? presetRange(chosen.preset) : chosen), [chosen, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const [month, setMonth] = useState(new Date());
   const marked = useMonthDays(month);
   const [layers, setLayersState] = useState<LayerToggles>(savedLayers);
@@ -82,6 +89,11 @@ export default function MapPage() {
     if (p?.point) setFocus({ lon: p.point.lon, lat: p.point.lat, zoom: 15, key: Date.now() });
   };
   const sendLocation = useSendLocation();
+  const copy = async (text: string) => {
+    const ok = await copyText(text);
+    toast(ok ? "success" : "error", t(ok ? "common.copied" : "common.copyFailed"));
+  };
+  const cards = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(() => points.data?.points ?? [], [points.data]);
   const flt = useMemo(() => filterRows(rows, viz), [rows, viz]);
@@ -126,7 +138,7 @@ export default function MapPage() {
         onPointClick={(r) => { setPicked(r); setVisitId(null); setPersonId(null); }}
         fit={points.isSuccess ? `${range.from}-${range.to}` : undefined}
         // Keep fitted content out from under the floating panels (left column on md+, top bar and bottom card on phones).
-        fitPadding={window.innerWidth >= 768 ? { top: 80, bottom: 120, left: 400, right: 80 } : { top: 130, bottom: 340, left: 40, right: 40 }}
+        fitPadding={window.innerWidth >= 768 ? { top: 80, bottom: 120, left: 400, right: 80 } : { top: 170, bottom: Math.min(Math.max(cards.current?.offsetHeight ?? 0, CARDS_MIN) + 32, window.innerHeight * 0.55), left: 40, right: 40 }}
         focus={focus}
       />
 
@@ -137,12 +149,12 @@ export default function MapPage() {
       </div>
 
       {/* Phones: playback stacks above the card in one column; md+: `contents` lets each float on its own. */}
-      <div className="absolute inset-x-3 bottom-3 z-10 flex flex-col gap-2 md:contents">
+      <div ref={cards} className="absolute inset-x-3 bottom-3 z-10 flex flex-col gap-2 md:contents">
         {/* Playback */}
         {flt.rows.length > 1 && (
           <div className="md:absolute md:top-[6.75rem] md:left-3 md:z-10 md:w-[22rem] lg:top-auto lg:right-16 lg:bottom-6 lg:left-[24rem] lg:w-auto">
             <div className="mx-auto max-w-xl">
-              <Playback points={flt.rows} clock={clock} onPosition={setHead} />
+              <Playback points={flt.rows} rangeKey={`${range.from}`} clock={clock} onPosition={setHead} />
             </div>
           </div>
         )}
@@ -153,7 +165,7 @@ export default function MapPage() {
           ) : visit ? (
             <VisitCard v={visit} clock={clock} onClose={() => setVisitId(null)} />
           ) : p ? (
-            <PointCard p={p} units={units} clock={clock} onClose={() => setPicked(null)} onCopy={() => navigator.clipboard.writeText(`${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`).then(() => toast("success", t("common.copied")))} />
+            <PointCard p={p} units={units} clock={clock} onClose={() => setPicked(null)} onCopy={() => copy(`${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`)} />
           ) : (
             <div className="rounded-2xl border border-border bg-surface/95 p-4 shadow-pop backdrop-blur-sm">
               {latest.isPending || stats.isPending ? (
@@ -244,7 +256,7 @@ export default function MapPage() {
                       {details && <div className="mt-3 max-h-[38dvh] overflow-y-auto"><Insights flt={flt} units={units} clock={clock} /></div>}
                     </>
                   )}
-                  {points.data && points.data.step > 1 && <p className="mt-3 text-center text-xs text-subtle">{t("map.thinned", { total: points.data.total.toLocaleString(), step: points.data.step })}</p>}
+                  {points.data && points.data.step > 1 && <p className="mt-3 text-center text-xs text-subtle">{t("map.thinned", { total: number(points.data.total), step: points.data.step })}</p>}
                   {people.length > 0 && (
                     <div className="mt-4 flex items-center gap-2 border-t border-border pt-3">
                       <span className="text-xs font-medium text-subtle">{t("nav.family")}</span>
@@ -295,7 +307,7 @@ function VisitCard({ v, clock, onClose }: { v: Visit; clock: "24h" | "12h"; onCl
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
         <Detail icon={Clock3} label={t("map.viz.duration")} value={duration(v.end - v.start)} />
-        <Detail icon={MapPin} label={t("map.viz.when")} value={`${dateTime(v.start, clock)} – ${dateTime(v.end, clock).split(", ").pop()}`} />
+        <Detail icon={MapPin} label={t("map.viz.when")} value={`${dateTime(v.start, clock)} – ${time(v.end, clock)}`} />
       </dl>
       <Link to={`/timeline/${dayKey(v.start)}`} className="mt-3 flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium text-primary hover:bg-primary-subtle">
         <CalendarDays className="size-4" aria-hidden />
@@ -320,9 +332,9 @@ function PointCard({ p, units, clock, onClose, onCopy }: { p: ReturnType<typeof 
         {p.lat.toFixed(6)}, {p.lon.toFixed(6)} <Copy className="size-3" aria-hidden />
       </button>
       <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-        {p.acc != null && <Detail icon={Radio} label={t("map.accuracy")} value={`±${Math.round(p.acc)} m`} />}
+        {p.acc != null && <Detail icon={Radio} label={t("map.accuracy")} value={`±${shortLength(p.acc, units)}`} />}
         {p.speed != null && <Detail icon={Gauge} label={t("map.speed")} value={speed(p.speed, units)} />}
-        {p.alt != null && <Detail icon={Mountain} label={t("map.altitude")} value={`${Math.round(p.alt)} m`} />}
+        {p.alt != null && <Detail icon={Mountain} label={t("map.altitude")} value={shortLength(p.alt, units)} />}
         {p.batt != null && <Detail icon={BatteryMedium} label={t("map.battery")} value={`${p.batt}%`} />}
       </dl>
     </div>

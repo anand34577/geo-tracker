@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Copy, Eye, History, Link2, Plus, Radio, Share2, Trash2 } from "lucide-react";
 import { renderSVG } from "uqr";
@@ -6,7 +7,9 @@ import { useTranslation } from "react-i18next";
 import { api, queryClient, type Share } from "../lib/api";
 import { ago, dateTime } from "../lib/format";
 import { usePrefs } from "../lib/prefs";
-import { RadioCards, RangePicker, Select, presetRange, rangeLabel, type Range } from "../components/controls";
+import { presetRange, rangeLabel, type Range } from "../lib/range";
+import { copyText } from "../lib/clipboard";
+import { RadioCards, RangePicker, Select } from "../components/controls";
 import { Button, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, Notice, PageHeader, ShowMore, Skeleton, cn, pageClass, useLimit, useToast } from "../components/ui";
 
 const durations = ["1", "4", "24", "72", "168", "720"] as const;
@@ -21,6 +24,16 @@ export default function SharingPage() {
   const [created, setCreated] = useState<{ url: string; share: Share } | null>(null);
   const [revoking, setRevoking] = useState<Share | null>(null);
   const [form, setForm] = useState({ name: "", kind: "live" as "live" | "range", precision: "exact" as "exact" | "approx", hours: "4" as (typeof durations)[number], range: presetRange("today") as Range });
+
+  // "Share this day" on the timeline lands here with the period filled in.
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const from = Number(params.get("from")), to = Number(params.get("to"));
+    if (!(from > 0 && to > from)) return;
+    setForm((f) => ({ ...f, kind: "range", name: rangeLabel({ from, to }), range: { from, to } }));
+    setCreating(true);
+    setParams({}, { replace: true });
+  }, [params, setParams]);
 
   const create = useMutation({
     meta: { inline: true }, // error shown in the form
@@ -142,7 +155,7 @@ function CreatedLink({ url, expires }: { url: string; expires: string }) {
       <div className="rounded-xl bg-white p-3" style={{ width: 208, height: 208 }} role="img" aria-label={t("share.qr")} dangerouslySetInnerHTML={{ __html: renderSVG(url, { border: 1 }) }} />
       <div className="flex w-full gap-2">
         <Input readOnly value={url} className="font-mono text-xs" onFocus={(e) => e.target.select()} aria-label={t("share.link")} />
-        <Button variant="primary" icon={copied ? Check : Copy} onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true))}>{copied ? t("common.copied") : t("common.copy")}</Button>
+        <Button variant="primary" icon={copied ? Check : Copy} onClick={() => copyText(url).then(setCopied)}>{copied ? t("common.copied") : t("common.copy")}</Button>
       </div>
       {/* Phones: hand the link straight to WhatsApp, Messages, etc. */}
       {"share" in navigator && (
