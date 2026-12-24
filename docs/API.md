@@ -31,6 +31,8 @@ Content-Type: application/json
 201 {"token": "3f9c…", "user": {"id": 1, "name": "Ana", …}, "device": {"id": 7, "name": "Pixel 9 app", "client": "app"}}
 ```
 
+If the account uses two-factor sign-in, the answer to a right password is `428`: ask for the authenticator (or recovery) code and send the request again with `"code": "123456"`. A wrong code also answers `428`. `POST /api/v1/auth/login` works the same way.
+
 The token has scopes `read,write,ingest`: the app can read history, change settings **and** upload its own locations with the same token. It appears under Settings → Devices, where the user can revoke it; deleting the device revokes the token immediately. `GET /api/v1/auth/methods` tells a login screen whether single sign-on is enabled.
 
 ## Uploading locations
@@ -58,18 +60,18 @@ Other accepted formats (same token rules): `/ingest/owntracks`, `/ingest/overlan
 
 | Area | Endpoints |
 |---|---|
-| Me | `GET/PATCH /me` · `POST /me/password` · `GET/PUT /me/notifications` · `POST /me/notifications/test?channel=email\|gotify` |
+| Me | `GET/PATCH /me` · `POST /me/password` · `POST /me/2fa/new` (secret and `otpauth://` link; nothing saved yet) · `POST /me/2fa/enable {secret, code, password}` → recovery codes · `POST /me/2fa/disable {password}` · `GET/PUT /me/notifications` · `POST /me/notifications/test?channel=email\|gotify` |
 | Config | `GET /config` (version, public URL, available base maps) |
 | Points | `GET /points?from&to&max&raw&user` → `{"points":[[ts,lat,lon,acc,speed,alt,batt]],"step","total"}` (`total` counts the points you may see, privacy zones excluded) · `POST /points` (one fix, e.g. "send my location") · `GET /points/latest` · `DELETE /points?from&to` · `GET /stats` |
-| Timeline | `GET /timeline?from&to&user` → `{"visits":[…],"trips":[…]}` · `PUT /trips/mode {start, mode}` (correct a trip) · `PATCH /visits {start, name?, place_id?, hidden?, merge_to?}` (correct a visit; `place_id` 0 = automatic, -1 = none; fields left out keep their value) · `GET /visits/search?q=` (places in your history with first/last visit; accepts questions like "when was I last at the office?") · `POST /timeline/rebuild` |
+| Timeline | `GET /timeline?from&to&user` → `{"visits":[…],"trips":[…]}` · `PUT /trips/mode {start, mode}` (correct a trip) · `PATCH /visits {start, name?, place_id?, hidden?, merge_to?, note?}` (correct a visit; `place_id` 0 = automatic, -1 = none; fields left out keep their value; a note is only ever sent to its owner) · `POST /visits {start, end, lat, lon}` (add a missed visit; `409` if locations were recorded in that time) · `DELETE /visits/{start}` (remove a visit added this way) · `GET /visits/search?q=` (places in your history with first/last visit; accepts questions like "when was I last at the office?") · `GET /visits/removed?from&to` (visits you deleted from the timeline; restore one with `PATCH /visits {start, hidden: false}`) · `GET /memories?date=yyyy-mm-dd&tz` (the same day in earlier years) · `POST /timeline/rebuild` |
 | Family | `GET /family` (people + what they share + live position) · `GET/POST /groups` · `PATCH/DELETE /groups/{id}` · `POST /groups/{id}/members {email}` · `PUT /groups/{id}/me` (accept / change own sharing) · `DELETE /groups/{id}/members/{uid}` · `GET/POST /alerts` · `DELETE /alerts/{id}` |
 | Photos | `GET/PUT /me/integrations` (Immich) · `GET /photos?from&to` · `GET /photos/{id}/thumb?size=thumbnail\|preview` |
 | Security | `GET /me/sessions` · `DELETE /me/sessions/{id}` · `GET/PUT /me/retention {days}` · admin: `GET /admin/audit?before=` |
 | Insights | `GET /insights?from&to&tz[&new=1]` (`new=1` adds `new.places/cities/countries`: first-ever visits in the range) · `GET /days?from&to&tz` (points per local day) |
-| Places | `GET/POST /places` · `PUT/DELETE /places/{id}` |
+| Places | `GET/POST /places` · `PUT/DELETE /places/{id}` · `GET /places/{id}/visits` (every visit as `[start, end]`, newest first) |
 | Geocoding | `GET /geocode/search?q=` · `GET /geocode/reverse?lat&lon` |
 | Maps | `GET /map/style/{id}` · `GET /map/tiles/{z}/{x}/{y}` (offline MBTiles) · `GET /map/proxy/{id}/{z}/{x}/{y}` (proxied custom map) |
-| Devices | `GET/POST /devices` · `POST /devices/{id}/token` · `DELETE /devices/{id}` · `GET /devices/{id}/health?days=` (battery samples and quiet spells with a reason: `battery`, `stationary`, `offline`, `silent`) |
+| Devices | `GET/POST /devices` · `PATCH /devices/{id} {name}` · `POST /devices/{id}/token` (new key) · `DELETE /devices/{id}` · `GET /devices/{id}/health?days=` (battery samples and quiet spells with a reason: `battery`, `stationary`, `offline`, `silent`) |
 | Sharing | `GET/POST /shares` · `DELETE /shares/{id}` · public: `GET /public/shares/{token}` |
 | Data | `GET/POST /imports` (multipart `file`) · `DELETE /imports/{id}` (undo) · `GET /export?format=native\|gpx\|geojson\|csv&from&to` (streamed) · background exports: `POST /exports` (`format`, optional `from`/`to`), `GET /exports`, `GET /exports/{id}/download`, `DELETE /exports/{id}` |
 | Admin | `/admin/users…` · `/admin/settings` · `POST /admin/maps/test` · `/admin/system` · `/admin/backups…` · `GET /admin/audit?before=&q=` |

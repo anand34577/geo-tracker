@@ -25,7 +25,7 @@ GT_DATA_DIR=./data-dev GT_ADMIN_EMAIL=admin@example.com GT_ADMIN_PASSWORD=change
 ## Checks (what CI runs)
 
 ```bash
-make check                  # go vet, backend tests, UI typecheck
+make check                  # go vet, backend tests, UI typecheck and tests
 go test -race ./internal/...
 ```
 

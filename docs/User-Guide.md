@@ -4,11 +4,15 @@
 
 - **Map:** your latest position, the path for the selected day or period, saved places and family members. Use the date picker for any day or range, and the playback bar to replay a day.
 - **Timeline:** each day as **visits** (where you stayed, with place names) and **trips** (how you moved: walk, cycle, drive, train, flight). Tap a trip's transport mode to correct it, or the time next to it for **trip details**: the route highlighted on the map, average and top speed, and speed and elevation charts.
-- **Fixing the timeline:** the **⋯** menu on a visit lets you **rename** it, say **which saved place** it really was (or that it was none of them), **merge** it with the next visit (when one stay was split in two), or **delete** it from the timeline. Every change can be undone from the message that follows. Corrections survive timeline rebuilds and never change your recorded points.
-- **Insights:** distance, time moving, places and countries over any period, with a year heatmap of tracked days. Click a place, country or city to open it on the map or the last day you were there.
+- **Fixing the timeline:** the **⋯** menu on a visit lets you **rename** it, say **which saved place** it really was (or that it was none of them), **merge** it with the next visit (when one stay was split in two), or **delete** it from the timeline. Every change can be undone from the message that follows. Corrections survive timeline rebuilds and never change your recorded points. Visits you deleted earlier can be brought back from the list below the day.
+- **Missed visits:** if your phone was off, choose **⋯ → Add a missed visit** next to the date and say where you were and when. It counts like any other visit. This works for times without recorded locations.
+- **Notes:** the **⋯** menu on a visit also lets you **add a note**. Only you can see it, even when you share your timeline, and `Ctrl/Cmd + K` finds it.
+- **More for a day or period:** the **⋯** menu next to the date shares it as a link, downloads it as GPX or deletes its location data. When you were tracking on the same date in earlier years, **On this day** shows where you were.
+- **Insights:** distance, time moving, places and countries over any period, with a year heatmap of tracked days. Distance, time and places are compared with the period before. Click a place, country or city to open it on the map or the last day you were there.
 - **Monthly recap:** Insights → *Monthly recap* shows a month in review: totals compared with the month before, a map of everywhere you went, highlights (favourite place, busiest day, longest trip) and the places, towns and countries that were **new** that month. With notifications set up, a short recap also arrives on the 1st of each month (Settings → Notifications → *Monthly recap*).
-- **Places:** name the places that matter (home, work, school). Your timeline becomes easier to read and arrival alerts become possible.
+- **Places:** name the places that matter (home, work, school). Your timeline becomes easier to read and arrival alerts become possible. Open a place to see how often and on which weekdays you go, every visit, and to **move** its pin or change it.
 - **Search:** `Ctrl/Cmd + K` jumps to any page, place, person, or a date like `2024-07-15`. It also searches your history: ask *"when was I last at the office?"* (or just type *office*) to see when you were last there and how often, and press Enter to open that day.
+- **Keyboard:** press `?` to see all shortcuts, such as `G` then `T` for the timeline.
 - **Phone health:** Settings → Devices → *Health* shows a phone's battery over the last two weeks and every time it went quiet for 2 hours or more, with the likely reason: the battery ran out, the phone was lying still (most apps only report movement), or it moved without reporting (app stopped, no signal, location off).
 
 Place names come from reverse geocoding of your *visits* only, never your full track (see [Configuration → Place names](Configuration#place-names)).
@@ -28,7 +32,7 @@ After importing a lot of old data, use **Rebuild timeline** if visits look split
 
 ## Exporting your data
 
-Settings → Import & export: a lossless **GeoTracker archive**, or GPX, GeoJSON and CSV. Choose a format and period and press **Create export**. It is built in the background, so you can keep using GeoTracker (or close the page), and a **Download** button appears when it is ready. Finished exports are kept for 7 days. Your data is yours at any time.
+Settings → Import & export: a lossless **GeoTracker archive** (including your places and timeline corrections), or GPX, GeoJSON and CSV. Choose a format and period and press **Create export**. It is built in the background, so you can keep using GeoTracker (or close the page), and a **Download** button appears when it is ready. Finished exports are kept for 7 days. Your data is yours at any time.
 
 ## Family groups
 
@@ -66,5 +70,6 @@ The app opens offline; your data loads when you're back online. Location data is
 
 - **Privacy zones:** mark a place as a *Privacy zone* (Places → edit). While you're inside it, family members and share links don't see your position, path, visits or arrive/leave alerts there. You still see everything yourself.
 - **Data retention:** Settings → Import & export → keep raw points for 30 days to 5 years. Visits and trips stay. Shortening the period asks for confirmation, because older points are deleted for good.
+- **Two-factor sign-in:** Settings → Profile → *Set up two-factor sign-in*. Signing in then also asks for a code from an authenticator app on your phone. Keep the recovery codes: each signs you in once if you lose the phone. Without them an admin can turn it off for you (Admin → Users → Edit). Single sign-on users set this up with their provider instead.
 - **Signed-in devices:** Settings → Profile lists every browser you're signed in on; sign out any of them. Changing your password signs out all other sessions.
 - **Audit log:** admins see sign-ins and sensitive changes for one year (Admin → Audit log). Coordinates are never logged.

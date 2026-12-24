@@ -613,7 +613,7 @@ Flagged points are hidden from the path but kept, and can be shown with a "Show 
 ### 10.3 Stay Detection (visits)
 A stay-point algorithm with gap handling:
 - A **stay** is a sequence of points within **D = 100 m** of their running centroid for at least **T = 5 min**.
-- **Gap rule:** if points are missing for more than 30 min and the next point is still within D, the stay continues. Phones sleep when stationary, which is the most common cause of "broken" visits.
+- **Gap rule:** if points are missing for more than 30 min and the next point is still within D, the stay continues. Phones sleep when stationary, which is the most common cause of "broken" visits. After **48 h** without any point the stay ends at the last one: a phone that was off or not tracking says nothing about where you were.
 - A stay's center is the median of its points (robust to outliers), and its radius is the p80 distance.
 - D and T can be tuned per user under "Timeline sensitivity" (Low, Normal, High presets rather than raw numbers).
 
@@ -772,7 +772,7 @@ All filtering (sharing permissions, precision, privacy zones, pause) happens in 
 | Brute force | Per-IP and per-account rate limiting on login and share-link endpoints (in-memory token bucket). |
 | Headers | Strict CSP (no inline scripts; tile hosts come from config), `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `Permissions-Policy`. |
 | Transport | HTTPS is required in production and handled by the reverse proxy. The app warns in the admin UI if `BASE_URL` is not HTTPS. |
-| 2FA | Via the OIDC provider (v0.4). Native TOTP and passkeys are on the roadmap. |
+| 2FA | Native TOTP with one-time recovery codes, or via the OIDC provider (v0.4). Passkeys are on the roadmap. |
 | Uploads | Size limits, format sniffing, zip-bomb protection (limits on total uncompressed size and file count). Uploaded files are deleted after import. |
 | Audit | Logins, sharing changes, token creation, exports, deletions and restores are all logged. |
 | Data at rest | Use disk encryption (LUKS, BitLocker, encrypted ZFS). **Why not app-level encryption:** it would break queries and adds key management that most self-hosters would get wrong, which risks data loss. |
@@ -1044,7 +1044,7 @@ geotracker/
 | **3: Insights and Editing** | v0.3 | Insights dashboard, heatmap, year in review, countries and cities, timeline editing, notes, range views, playback, area search, command palette, safety alerts | Feature parity with the timeline tools listed in §2. |
 | **4: Integrations** | v0.4 | OIDC, Immich/PhotoPrism photos, Home Assistant recipe, offline PMTiles, KML/CSV/Dawarich importers, more languages | Covers the common integration requests. |
 | **1.0: Stable** | v1.0 | API freeze, docs site complete, security review, performance targets verified, community templates | Public launch. |
-| **Later** | — | PostgreSQL backend, native TOTP and passkeys, auto timezone, native companion app, S3 backup target, weather, streaks | Driven by user demand. |
+| **Later** | — | PostgreSQL backend, passkeys, auto timezone, native companion app, S3 backup target, weather, streaks | Driven by user demand. |
 
 ---
 
@@ -1141,7 +1141,7 @@ Each entry records the decision, **why** we made it, what we gave up, and when t
 #### ADR-018: Local accounts + optional OIDC, no bundled identity provider
 - **Decision:** Built-in email and password accounts, with optional OIDC SSO.
 - **Why:** It works out of the box for families (no Keycloak needed), and homelab users with an existing IdP get SSO and 2FA through it.
-- **Trade-off:** Native 2FA waits until later. Users who need it now can use OIDC.
+- **Trade-off:** Native 2FA came later (TOTP); OIDC users keep using their provider's.
 
 #### ADR-019: Cookie sessions for the browser, not JWT
 - **Decision:** Opaque, server-stored session IDs in cookies. Bearer tokens only for devices and integrations.
@@ -1241,7 +1241,7 @@ Each entry records the decision, **why** we made it, what we gave up, and when t
 | Command palette (Ctrl/Cmd+K: pages, places, people, dates), installable PWA with offline shell | ✅ |
 | Immich photos on the timeline (server-side proxy, key never in the browser) | ✅ (not tested against a real Immich) |
 | Privacy zones (a private place hides you from family and share links while you're inside it) | ✅ tested |
-| Managed members (guardian-controlled sharing), PhotoPrism, native TOTP/passkeys, `drop` privacy zones (don't store at all) | ⏳ later |
+| Managed members (guardian-controlled sharing), PhotoPrism, passkeys, `drop` privacy zones (don't store at all) | ⏳ later |
 
 ---
 

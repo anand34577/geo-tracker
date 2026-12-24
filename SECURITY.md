@@ -12,4 +12,4 @@ Security fixes go into the latest release. Please upgrade before reporting.
 
 ## What the project already does
 
-Argon2id password hashing, hashed session and device tokens, ingest-only device keys, login rate limits, cross-site request protection, a strict Content-Security-Policy, an audit log, and a container that runs as an unprivileged user. CI runs `govulncheck` and `npm audit` on every change.
+Argon2id password hashing, hashed session and device tokens, ingest-only device keys, login rate limits, optional two-factor sign-in, cross-site request protection, a strict Content-Security-Policy, an audit log, and a container that runs as an unprivileged user. CI runs `govulncheck` and `npm audit` on every change.
