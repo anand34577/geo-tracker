@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Check, KeyRound, Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { api, queryClient, useMe, type AuthMethods, type User } from "../lib/api";
+import { api, ApiError, queryClient, useMe, type AuthMethods, type User } from "../lib/api";
 import { Button, Field, Input, Notice, Spinner } from "../components/ui";
 import { Logo } from "../components/Logo";
 
@@ -83,7 +83,11 @@ function BrandPanel() {
   );
 }
 
-function useSubmit(fn: () => Promise<User>, onDone: () => void) {
+/** The password was right, but two-factor sign-in wants a (valid) code. */
+const CODE_NEEDED = 428;
+
+/** `fn` resolves to null when there is another step to do first. */
+function useSubmit(fn: () => Promise<User | null>, onDone: () => void) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -92,6 +96,7 @@ function useSubmit(fn: () => Promise<User>, onDone: () => void) {
     setError("");
     try {
       const u = await fn();
+      if (!u) return;
       queryClient.setQueryData(["me"], u);
       onDone();
     } catch (err) {
@@ -118,7 +123,19 @@ export function Login() {
   const next = safeNext(params.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const { error, busy, submit } = useSubmit(() => api<User>("/auth/login", { method: "POST", body: { email, password } }), () => navigate(next, { replace: true }));
+  const [code, setCode] = useState<string | null>(null); // null until the server asks for one
+  const signIn = async () => {
+    try {
+      return await api<User>("/auth/login", { method: "POST", body: { email, password, code: code ?? "" } });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === CODE_NEEDED && code === null) {
+        setCode("");
+        return null;
+      }
+      throw e;
+    }
+  };
+  const { error, busy, submit } = useSubmit(signIn, () => navigate(next, { replace: true }));
   const methods = useQuery({ queryKey: ["auth-methods"], queryFn: () => api<AuthMethods>("/auth/methods") });
   const ssoError = params.get("error");
 
@@ -145,6 +162,11 @@ export function Login() {
         <Field label={t("auth.password")} hint={t("auth.forgotHint")}>
           {(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}
         </Field>
+        {code !== null && (
+          <Field label={t("auth.code")} hint={t("auth.codeHint")}>
+            {(id, d) => <Input id={id} aria-describedby={d} autoComplete="one-time-code" autoCapitalize="none" autoFocus required value={code} onChange={(e) => setCode(e.target.value)} />}
+          </Field>
+        )}
         <Button variant={methods.data?.oidc ? "secondary" : "primary"} type="submit" loading={busy} className="mt-2 justify-center">
           {t("auth.signIn")}
         </Button>

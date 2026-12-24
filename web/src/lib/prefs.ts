@@ -8,7 +8,7 @@ const CACHE = "gt-prefs";
 
 export function cachedPrefs(): Prefs {
   try {
-    return JSON.parse(localStorage.getItem(CACHE) ?? "{}");
+    return JSON.parse(localStorage.getItem(CACHE) ?? "{}") ?? {}; // an old version could cache "null"
   } catch {
     return {};
   }

@@ -11,4 +11,13 @@ i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false }, // React escapes already
 });
 
+/**
+ * Locale for dates and numbers: the browser's regional variant of the UI language ("en-GB", "en-IN"),
+ * so 5 December isn't shown the American way to everyone who reads English.
+ */
+export const locale = (): string => {
+  const lang = i18n.language.split("-")[0];
+  return navigator.languages?.find((l) => l.split("-")[0] === lang) ?? i18n.language;
+};
+
 export default i18n;

@@ -2,6 +2,9 @@
 @import "@fontsource-variable/inter";
 @import "maplibre-gl/dist/maplibre-gl.css";
 
+/* `dark:` follows the theme chosen in the app (the .dark class), not the operating system. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Semantic tokens: components use roles, never raw colors (spec §6.4). */
 :root {
   --bg: #fafaf9;
@@ -141,6 +144,7 @@
   details[open] > summary:not(.maplibregl-ctrl-attrib-button)::before { transform: rotate(45deg); }
 }
 
+.gt-no-scrollbar { scrollbar-width: none; }
 @keyframes gt-fade { from { opacity: 0; } }
 @keyframes gt-shimmer { to { background-position: -200% 0; } }
 .gt-shimmer { background-image: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--fg) 6%, transparent) 50%, transparent 100%); background-size: 200% 100%; animation: gt-shimmer 1.4s linear infinite; }
@@ -170,6 +174,14 @@
 .maplibregl-ctrl-attrib.maplibregl-compact-show { border-radius: 14px; padding: 2px 30px 2px 8px; }
 /* Touch screens pinch to zoom; the +/- buttons would only sit under the floating cards. */
 @media (pointer: coarse) { .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display: none; } }
+
+/* Saved places: an icon chip, with its name once there is room for it. */
+.gt-place { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+.gt-place:hover, .gt-place-active { z-index: 2; }
+.gt-place-dot { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9999px; border: 2px solid var(--surface); background: var(--primary); color: var(--primary-fg); box-shadow: var(--shadow); transition: transform 0.15s; }
+.gt-place:hover .gt-place-dot, .gt-place-active .gt-place-dot { transform: scale(1.2); }
+.gt-place-name { position: absolute; top: 100%; margin-top: 3px; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; padding: 1px 6px; background: var(--surface); color: var(--fg); font-size: 11px; font-weight: 600; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.gt-place-names .gt-place-name, .gt-place:hover .gt-place-name, .gt-place:focus-visible .gt-place-name, .gt-place-active .gt-place-name { opacity: 1; }
 
 /* Spotlight pin on the map (e.g. where a photo was taken). */
 .gt-pin { display: block; width: 64px; height: 84px; cursor: pointer; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35)); animation: gt-pin-drop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2); }

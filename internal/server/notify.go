@@ -81,8 +81,8 @@ func parsePrefs(raw json.RawMessage) notifyPrefs {
 type notifyState struct {
 	mu          sync.Mutex
 	place       map[int64]map[int64]devState // user → device → place
-	battery     map[int64]int   // device → last battery %
-	silentAlert map[int64]int64 // device → last_seen_at we already warned about
+	battery     map[int64]int                // device → last battery %
+	silentAlert map[int64]int64              // device → last_seen_at we already warned about
 	rule        map[int64]map[int64]devState // family alert rule → device → inside (at=1)
 }
 
@@ -354,7 +354,10 @@ func (s *Server) putNotify(w http.ResponseWriter, r *http.Request, u *store.User
 	// A token that comes back masked is unchanged: keep the stored one.
 	if raw, err := s.db.UserNotify(r.Context(), u.ID); err == nil {
 		old := parsePrefs(raw)
-		for _, t := range []struct{ in *string; was string }{{&p.Gotify.Token, old.Gotify.Token}, {&p.Ntfy.Token, old.Ntfy.Token}, {&p.Telegram.Token, old.Telegram.Token}} {
+		for _, t := range []struct {
+			in  *string
+			was string
+		}{{&p.Gotify.Token, old.Gotify.Token}, {&p.Ntfy.Token, old.Ntfy.Token}, {&p.Telegram.Token, old.Telegram.Token}} {
 			if *t.in == secretMask {
 				*t.in = t.was
 			}

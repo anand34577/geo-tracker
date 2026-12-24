@@ -18,6 +18,9 @@ export type User = {
   prefs: Prefs;
   disabled: boolean;
   created_at: number;
+  two_factor: boolean;
+  /** false: signs in through single sign-on only. */
+  has_password: boolean;
 };
 
 export type Basemap = { id: string; name: string; light: string; dark: string; offline?: boolean; custom?: boolean };
@@ -106,6 +109,10 @@ export type Visit = {
   pinned_place?: number;
   no_place?: boolean;
   merged_to?: number;
+  /** Your own note; never sent to anyone else. */
+  note?: string;
+  /** Added by hand. */
+  manual?: boolean;
 };
 export type TripMode = "walk" | "cycle" | "drive" | "train" | "flight" | "unknown";
 export type Trip = { id: number; start: number; end: number; distance: number; mode: TripMode; confidence: number; corrected?: boolean };
@@ -138,6 +145,10 @@ export type FamilyPerson = {
 export type AlertRule = { id: number; subject_id: number; subject_name: string; place_id: number; place_name: string; on_arrive: boolean; on_leave: boolean };
 export type SessionInfo = { id: string; user_agent: string; ip: string; created_at: number; expires_at: number; current: boolean };
 export type AuditEntry = { id: number; ts: number; actor: string; action: string; target: string; ip: string };
+/** A visit the user deleted from the timeline. */
+export type RemovedVisit = { start: number; end: number; name: string };
+/** The same calendar day in an earlier year. */
+export type Memory = { day: string; years: number; places: string[]; distance: number };
 export type Timeline = { visits: Visit[]; trips: Trip[] };
 
 export type Place = {
@@ -204,6 +215,8 @@ export type System = {
   backups: number;
   /** GT_BLOCK_PRIVATE_TARGETS: whether member-configured outbound URLs may reach loopback/LAN. */
   outbound_private_blocked: boolean;
+  /** A reverse proxy is in front but missing from GT_TRUSTED_PROXIES. */
+  proxy_untrusted: boolean;
 };
 export type PointStats = { count: number; first: number | null; last: number | null };
 
@@ -284,6 +297,11 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+/** Everything derived from recorded points, for after they were deleted, imported or missed while offline. */
+export const refreshLocationData = () =>
+  queryClient.invalidateQueries({ predicate: (q) => LOCATION_KEYS.has(String(q.queryKey[0])) });
+const LOCATION_KEYS = new Set(["points", "latest", "stats", "timeline", "removed", "days", "insights", "places", "place-visits", "memories", "visit-search"]);
 
 // ── Shared queries ───────────────────────────────────────────
 

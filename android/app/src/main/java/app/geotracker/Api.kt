@@ -89,8 +89,11 @@ object Api {
     private fun q(vararg kv: Pair<String, Any?>) = kv.filter { it.second != null }
         .joinToString("&", "?") { "${it.first}=" + URLEncoder.encode(it.second.toString(), "UTF-8") }
 
-    fun login(server: String, email: String, password: String, deviceName: String): JSONObject {
-        val body = JSONObject().put("email", email).put("password", password).put("device_name", deviceName)
+    /** Status when the password is right but two-factor sign-in needs a (valid) code. */
+    const val CODE_NEEDED = 428
+
+    fun login(server: String, email: String, password: String, code: String, deviceName: String): JSONObject {
+        val body = JSONObject().put("email", email).put("password", password).put("code", code).put("device_name", deviceName)
         return JSONObject(call("POST", "/api/v1/auth/token", body, server, ""))
     }
 

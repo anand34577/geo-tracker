@@ -13,6 +13,7 @@ import DataTab from "./settings/Data";
 import NotificationsTab from "./settings/Notifications";
 import IntegrationsTab from "./settings/Integrations";
 import { SessionsSection } from "./settings/Security";
+import { TwoFactorSection } from "./settings/TwoFactor";
 
 export default function SettingsPage() {
   const { t } = useTranslation();
@@ -100,6 +101,7 @@ function ProfileTab() {
           </div>
         </form>
       </Section>
+      <TwoFactorSection />
       <SessionsSection />
     </>
   );

@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, BatteryLow, BatteryMedium, Check, ChevronDown, Copy, KeyRound, MoonStar, Plus, Smartphone, Trash2, WifiOff, type LucideIcon } from "lucide-react";
+import { Activity, BatteryLow, BatteryMedium, Check, ChevronDown, KeyRound, MoonStar, Pencil, Plus, Smartphone, Trash2, WifiOff, type LucideIcon } from "lucide-react";
 import { renderSVG } from "uqr";
 import { useTranslation } from "react-i18next";
 import { api, queryClient, useConfig, type Device, type DeviceHealth, type QuietSpell } from "../../lib/api";
 import { ago, dateTime, distance, duration, number } from "../../lib/format";
 import { usePrefs } from "../../lib/prefs";
-import i18n from "../../lib/i18n";
+import { locale } from "../../lib/i18n";
 import { AreaChart } from "../../components/Chart";
+import { CopyField } from "../../components/CopyField";
 import { RadioCards } from "../../components/controls";
 import { Button, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, Notice, Section, Skeleton, cn, useToast } from "../../components/ui";
 
@@ -90,27 +91,6 @@ function setupFor(client: string, base: string, token: string, name: string) {
   }
 }
 
-function CopyField({ label, value }: { label: string; value: string }) {
-  const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  return (
-    <Field label={label}>
-      {(id) => (
-        <div className="flex gap-2">
-          {value.includes("\n") ? (
-            <textarea id={id} readOnly value={value} rows={value.split("\n").length} className="w-full rounded-lg border border-border-strong bg-surface-2 p-3 font-mono text-xs whitespace-pre" onFocus={(e) => e.target.select()} />
-          ) : (
-            <Input id={id} readOnly value={value} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
-          )}
-          <Button size="icon" aria-label={t("common.copy")} onClick={() => navigator.clipboard.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
-            {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
-          </Button>
-        </div>
-      )}
-    </Field>
-  );
-}
-
 function SetupView({ device, token }: { device: Device; token: string }) {
   const { t } = useTranslation();
   const { data: config } = useConfig();
@@ -151,6 +131,8 @@ export default function DevicesTab() {
   const [form, setForm] = useState({ name: "", client: "colota" });
   const [created, setCreated] = useState<{ device: Device; token: string } | null>(null);
   const [deleting, setDeleting] = useState<Device | null>(null);
+  const [renaming, setRenaming] = useState<Device | null>(null);
+  const [rekeying, setRekeying] = useState<Device | null>(null);
   const [health, setHealth] = useState<number | null>(null);
 
   const create = useMutation({
@@ -164,6 +146,7 @@ export default function DevicesTab() {
   const rotate = useMutation({
     mutationFn: (d: Device) => api<{ token: string }>(`/devices/${d.id}/token`, { method: "POST" }),
     onSuccess: (r, d) => {
+      setRekeying(null);
       setCreated({ device: d, token: r.token });
       setAdding(true);
     },
@@ -199,7 +182,7 @@ export default function DevicesTab() {
               <li key={d.id} className="py-3">
               <div className="flex flex-wrap items-center gap-3">
                 <Smartphone className="size-5 text-muted" aria-hidden />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-52">
                   <p className="truncate font-medium">{d.name}</p>
                   <p className="flex flex-wrap gap-x-3 text-sm text-muted">
                     <span>{appName(d.client)}</span>
@@ -207,18 +190,23 @@ export default function DevicesTab() {
                     {d.last_battery != null && <span className="flex items-center gap-1"><BatteryMedium className="size-3.5" aria-hidden />{d.last_battery}%</span>}
                   </p>
                 </div>
-                {d.last_seen_at && (
-                  <Button size="sm" variant={health === d.id ? "secondary" : "ghost"} icon={Activity} aria-expanded={health === d.id} onClick={() => setHealth(health === d.id ? null : d.id)}>
-                    {t("devices.health")}
-                    <ChevronDown className={cn("size-3.5 transition-transform", health === d.id && "rotate-180")} aria-hidden />
+                <div className="-mr-2 ml-auto flex items-center">
+                  {d.last_seen_at && (
+                    <Button size="sm" variant={health === d.id ? "secondary" : "ghost"} icon={Activity} aria-expanded={health === d.id} onClick={() => setHealth(health === d.id ? null : d.id)}>
+                      {t("devices.health")}
+                      <ChevronDown className={cn("size-3.5 transition-transform", health === d.id && "rotate-180")} aria-hidden />
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" icon={KeyRound} onClick={() => (d.last_seen_at ? setRekeying(d) : rotate.mutate(d))}>
+                    {t("devices.newToken")}
                   </Button>
-                )}
-                <Button size="sm" variant="ghost" icon={KeyRound} loading={rotate.isPending && rotate.variables?.id === d.id} onClick={() => rotate.mutate(d)}>
-                  {t("devices.newToken")}
-                </Button>
-                <Button size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => setDeleting(d)}>
-                  <Trash2 className="size-4" />
-                </Button>
+                  <Button size="icon" variant="ghost" aria-label={t("devices.rename")} title={t("devices.rename")} onClick={() => setRenaming(d)}>
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" aria-label={t("common.delete")} title={t("common.delete")} onClick={() => setDeleting(d)}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
               </div>
               {health === d.id && <HealthPanel device={d} />}
               </li>
@@ -259,9 +247,49 @@ export default function DevicesTab() {
         )}
       </Dialog>
 
+      <RenameDialog device={renaming} onClose={() => setRenaming(null)} />
+      <ConfirmDialog open={!!rekeying} onClose={() => setRekeying(null)} onConfirm={() => rekeying && rotate.mutate(rekeying)} loading={rotate.isPending}
+        title={t("devices.newTokenTitle", { name: rekeying?.name })} body={t("devices.newTokenBody")} confirmLabel={t("devices.newTokenConfirm")} />
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={() => deleting && del.mutate(deleting)} loading={del.isPending}
         title={t("devices.removeTitle", { name: deleting?.name })} body={t("devices.removeBody")} confirmLabel={t("devices.remove")} />
     </>
+  );
+}
+
+function RenameDialog({ device, onClose }: { device: Device | null; onClose: () => void }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const rename = useMutation({
+    meta: { inline: true }, // error shown in the form
+    mutationFn: () => api(`/devices/${device!.id}`, { method: "PATCH", body: { name } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+      toast("success", t("settings.saved"));
+      onClose();
+    },
+  });
+  const { reset } = rename;
+  useEffect(() => {
+    setName(device?.name ?? "");
+    reset();
+  }, [device, reset]);
+  const ok = !!name.trim() && name.trim() !== device?.name;
+  return (
+    <Dialog open={!!device} onClose={onClose} title={t("devices.rename")}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button variant="primary" loading={rename.isPending} disabled={!ok} onClick={() => rename.mutate()}>{t("common.save")}</Button>
+        </>
+      }>
+      <form onSubmit={(e) => { e.preventDefault(); if (ok) rename.mutate(); }}>
+        <Field label={t("devices.name")} error={rename.error?.message}>
+          {(id) => <Input id={id} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+        <button type="submit" hidden />
+      </form>
+    </Dialog>
   );
 }
 
@@ -281,7 +309,7 @@ function HealthPanel({ device }: { device: Device }) {
   const shown = h.spells.filter((s) => showStill || s.reason !== "stationary");
   const problems = h.spells.length - still.length;
   const pct = Math.round(Math.max(0, Math.min(1, h.coverage)) * 100);
-  const day = (x: number) => new Date(x).toLocaleDateString(i18n.language, { day: "numeric", month: "short" });
+  const day = (x: number) => new Date(x).toLocaleDateString(locale(), { day: "numeric", month: "short" });
   return (
     <div className="gt-pop mt-3 space-y-5 rounded-xl border border-border bg-surface-2/50 p-4">
       <p className="text-sm font-semibold">{t("devices.healthTitle", { days: HEALTH_DAYS })}</p>

@@ -49,6 +49,7 @@ Raise detail with `GT_LOG_LEVEL=debug`. Check health with `curl http://127.0.0.1
 | Symptom | Fix |
 |---|---|
 | Forgot the admin password | `GT_NEW_PASSWORD='a-long-password' geotracker reset-password you@example.com` (Docker: `docker exec -e GT_NEW_PASSWORD=... geotracker /geotracker reset-password you@example.com`). |
+| Lost the phone with the authenticator app | Sign in with a recovery code, or ask an admin: Admin → Users → Edit → *Turn off two-factor sign-in*. An admin who is locked out uses `reset-password` (above), which also turns it off. |
 | Restore from the UI didn't come back | The process isn't supervised. Start it again; the staged restore is applied on start. Use a restart policy (Docker, systemd, NSSM). |
 | Upgrade failed to start | GeoTracker stops without touching data and logs which `pre-upgrade-*.db.gz` backup to restore. Run the previous version, then restore it ([Administration](Administration#upgrading)). |
 | Database size is growing | Set a retention period in Settings → Import & export, or delete old backups in Admin → System. |

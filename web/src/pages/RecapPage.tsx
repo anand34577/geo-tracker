@@ -8,7 +8,7 @@ import { api, type Insights } from "../lib/api";
 import { dayKey, distance, duration, longDate, modeLabel, number } from "../lib/format";
 import { toSegments, tz, usePoints } from "../lib/data";
 import { usePrefs } from "../lib/prefs";
-import i18n from "../lib/i18n";
+import { locale } from "../lib/i18n";
 import MapView from "../components/MapView";
 import { PlaceIcon } from "../components/places";
 import { Button, EmptyState, ErrorState, Skeleton, cn, pageClass } from "../components/ui";
@@ -42,7 +42,7 @@ export default function RecapPage() {
   const points = usePoints(from, to);
   const path = useMemo(() => toSegments(points.data?.points ?? []), [points.data]);
   const d = q.data;
-  const title = month.toLocaleDateString(i18n.language, { month: "long", year: "numeric" });
+  const title = month.toLocaleDateString(locale(), { month: "long", year: "numeric" });
 
   const busiest = d?.daily.reduce<Insights["daily"][number] | null>((best, x) => (!best || x.distance > best.distance ? x : best), null);
   const total = d ? d.modes.reduce((s, m) => s + m.distance, 0) : 0;

@@ -11,13 +11,14 @@ build: web                ## single binary with the UI embedded
 web:
 	cd web && npm ci --no-audit --no-fund && npm run build
 
-test:                     ## backend tests (no UI build needed)
+test:                     ## backend and UI unit tests (no UI build needed)
 	go test ./internal/...
+	cd web && npm test
 
 check: web                ## everything CI runs
 	go vet $(PKGS)
 	go test ./internal/...
-	cd web && npm run typecheck
+	cd web && npm run typecheck && npm test
 
 dev-api:                  ## API on :8080 (needs web/dist once: run `make web`)
 	go run ./cmd/geotracker

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { isValid, parse, subDays } from "date-fns";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, useUser, type PlaceHit } from "../lib/api";
-import { dateTime, dayKey } from "../lib/format";
+import { dateTime, dayKey, longDate } from "../lib/format";
 import { useFamily, usePlaces } from "../lib/data";
 import { useIsDark, useSavePrefs } from "../lib/prefs";
 import { PlaceIcon } from "./places";
@@ -83,7 +83,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         });
       }
     }
-    if (date) out.push({ id: "date", label: t("cmd.openDay", { date: date.toLocaleDateString(undefined, { dateStyle: "full" }) }), icon: ico(CalendarDays), run: go(`/timeline/${dayKey(date)}`) });
+    if (date) out.push({ id: "date", label: t("cmd.openDay", { date: longDate(date) }), icon: ico(CalendarDays), run: go(`/timeline/${dayKey(date)}`) });
     const pages: [string, string, LucideIcon, string?][] = [
       ["/", t("nav.map"), MapIcon],
       ["/timeline", t("nav.timeline"), CalendarDays, "day history"],

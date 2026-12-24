@@ -325,7 +325,7 @@ func (s *Server) validateActions(ctx context.Context, u *store.User, actions []a
 		if !slices.Contains(actionTypes, a.Type) {
 			return "unknown action type"
 		}
-		if len(a.Message) > 500 || len(a.Body) > 4000 || len(a.URL) > 500 || len(a.Token) > 300 || len(a.Topic) > 100 || len(a.ChatID) > 60 {
+		if tooLong(a.Message, 500) || len(a.Body) > 4000 || len(a.URL) > 500 || len(a.Token) > 300 || len(a.Topic) > 100 || len(a.ChatID) > 60 {
 			return "an action has a value that is too long"
 		}
 		needURL := a.Type == "webhook" || a.Type == "discord" || a.Type == "slack"
@@ -428,7 +428,7 @@ func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request, u *store
 	id := pathID(r) // 0 when creating
 	req.Name = strings.TrimSpace(req.Name)
 	switch {
-	case req.Name == "" || len(req.Name) > 80:
+	case req.Name == "" || tooLong(req.Name, 80):
 		fail(w, http.StatusBadRequest, "give the automation a name (up to 80 characters)")
 		return
 	case !req.OnArrive && !req.OnLeave:

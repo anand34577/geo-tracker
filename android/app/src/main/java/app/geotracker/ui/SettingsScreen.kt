@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.geotracker.Api
+import app.geotracker.ApiError
 import app.geotracker.App
 import app.geotracker.Export
 import app.geotracker.Share
@@ -69,6 +70,7 @@ private fun Connect() {
     var server by rememberSaveable { mutableStateOf(App.prefs.server.ifEmpty { "https://" }) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf<String?>(null) } // null until the server asks for one
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val normalized = Api.normalizeServer(server)
@@ -85,7 +87,7 @@ private fun Connect() {
         busy = true; error = null
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { Api.login(url, email.trim(), password, "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(60)) }
+                withContext(Dispatchers.IO) { Api.login(url, email.trim(), password, code.orEmpty().trim(), "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(60)) }
             }.onSuccess { r ->
                 // A different account must not inherit (or upload) the previous account's points.
                 val owner = url + "|" + email.trim().lowercase()
@@ -96,7 +98,10 @@ private fun Connect() {
                 App.prefs.deviceId = r.getJSONObject("device").getLong("id")
                 App.prefs.userName = r.getJSONObject("user").optString("name")
                 Sync.schedule(ctx); Sync.now(ctx)
-            }.onFailure { error = it.message ?: "Could not reach the server" }
+            }.onFailure {
+                if (it is ApiError && it.status == Api.CODE_NEEDED && code == null) code = ""
+                else error = it.message ?: "Could not reach the server"
+            }
             busy = false
         }
     }
@@ -133,6 +138,13 @@ private fun Connect() {
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (ready) signIn() }),
                 shape = RoundedCornerShape(14.dp))
+            code?.let { value ->
+                OutlinedTextField(value, { code = it }, Modifier.fillMaxWidth(), label = { Text("Code from your authenticator app") }, singleLine = true,
+                    supportingText = { Text("Lost your phone? Enter a recovery code instead.") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (ready) signIn() }),
+                    shape = RoundedCornerShape(14.dp))
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Button({ signIn() }, Modifier.fillMaxWidth(), enabled = ready) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Sign in")

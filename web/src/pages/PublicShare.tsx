@@ -4,13 +4,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Clock, LinkIcon, Radio } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, type PointRow } from "../lib/api";
-import { ago, dateTime, time } from "../lib/format";
+import { ago, dateTime, dayKey, longDate, time } from "../lib/format";
 import { applyPrefs, cachedPrefs } from "../lib/prefs";
 import { toSegments } from "../lib/data";
-import { rangeLabel } from "../components/controls";
+import { rangeLabel } from "../lib/range";
 import MapView from "../components/MapView";
 import { Logo } from "../components/Logo";
 import { EmptyState, Spinner } from "../components/ui";
+
+type SharedVisit = { start: number; end: number; lat: number; lon: number; name: string; city: string };
 
 type PublicShareData = {
   name: string;
@@ -22,8 +24,19 @@ type PublicShareData = {
   to: number | null;
   points: [number, number, number, number | null][];
   latest?: [number, number, number, number | null];
-  visits?: { start: number; end: number; lat: number; lon: number; name: string; city: string }[];
+  visits?: SharedVisit[];
 };
+
+/** Splits visits (oldest first) into one list per calendar day. */
+function byDay(visits: SharedVisit[]): SharedVisit[][] {
+  const days: SharedVisit[][] = [];
+  for (const v of visits) {
+    const day = days.at(-1);
+    if (day && dayKey(day[0].start) === dayKey(v.start)) day.push(v);
+    else days.push([v]);
+  }
+  return days;
+}
 
 /** What someone sees when they open a share link. No account needed. */
 export default function PublicShare() {
@@ -49,6 +62,8 @@ export default function PublicShare() {
   const d = q.data;
   const rows = useMemo(() => (d?.points ?? []).map((p) => [p[0], p[1], p[2], p[3], null, null, null] as PointRow), [d]);
   const path = useMemo(() => toSegments(rows), [rows]);
+  const days = useMemo(() => byDay(d?.visits ?? []), [d]);
+  useEffect(() => { if (d) document.title = `${d.name} · GeoTracker`; }, [d]);
 
   if (q.isPending) return <Spinner />;
   if (!d) {
@@ -95,14 +110,21 @@ export default function PublicShare() {
           </p>
         </div>
         {!!d.visits?.length && (
-          <ol className="mt-3 max-h-48 space-y-1.5 overflow-y-auto border-t border-border pt-3 text-sm">
-            {d.visits.map((v, i) => (
-              <li key={i} className="flex justify-between gap-3">
-                <span className="truncate">{v.name || v.city || t("timeline.unknownPlace")}</span>
-                <span className="shrink-0 text-subtle tabular-nums">{time(v.start)} – {time(v.end)}</span>
-              </li>
+          <div className="mt-3 max-h-48 space-y-3 overflow-y-auto border-t border-border pt-3 pr-1 text-sm">
+            {days.map((visits) => (
+              <section key={visits[0].start}>
+                {days.length > 1 && <h2 className="mb-1.5 text-xs font-medium text-subtle">{longDate(new Date(visits[0].start))}</h2>}
+                <ol className="space-y-1.5">
+                  {visits.map((v) => (
+                    <li key={v.start} className="flex justify-between gap-3">
+                      <span className="truncate">{v.name || v.city || t("share.stop")}</span>
+                      <span className="shrink-0 text-subtle tabular-nums">{time(v.start)} – {time(v.end)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
             ))}
-          </ol>
+          </div>
         )}
       </div>
     </main>

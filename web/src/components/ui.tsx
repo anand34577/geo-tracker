@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
-  type InputHTMLAttributes,
+  type InputHTMLAttributes, type TextareaHTMLAttributes,
   type ReactNode,
 } from "react";
 import { setErrorToast } from "../lib/api";
@@ -121,6 +121,10 @@ export function Input({ className, type, ...rest }: InputHTMLAttributes<HTMLInpu
   );
 }
 
+export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={cn(control, "h-auto resize-y py-2", className)} {...rest} />;
+}
+
 /** Segmented control for 2–4 mutually exclusive options. */
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label: string }) {
   return (
@@ -171,7 +175,7 @@ export function Section({ title, description, children, actions }: { title: stri
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-surface-2/50 px-5 py-4">
-        <div>
+        <div className="min-w-0 flex-1 basis-64">
           <h2 className="font-semibold tracking-tight">{title}</h2>
           {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
         </div>

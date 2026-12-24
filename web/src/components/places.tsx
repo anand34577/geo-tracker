@@ -4,9 +4,11 @@ import {
   Briefcase, Coffee, Dumbbell, GraduationCap, Heart, Home, MapPin, ShoppingCart, Stethoscope, Trees, Users, Utensils, type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { api, queryClient, type Place } from "../lib/api";
+import { api, refreshLocationData, type Place } from "../lib/api";
 import { Button, cn, Dialog, Field, Input, useToast } from "./ui";
 import { Checkbox, Slider } from "./controls";
+import { shortLength } from "../lib/format";
+import { usePrefs } from "../lib/prefs";
 
 export const placeIcons: Record<string, LucideIcon> = {
   "map-pin": MapPin, home: Home, briefcase: Briefcase, school: GraduationCap, gym: Dumbbell, shop: ShoppingCart,
@@ -23,6 +25,7 @@ export type PlaceDraft = Partial<Pick<Place, "id" | "name" | "icon" | "radius" |
 export function PlaceDialog({ draft, onClose, onSaved }: { draft: PlaceDraft | null; onClose: () => void; onSaved?: (p: Place) => void }) {
   const { t } = useTranslation();
   const toast = useToast();
+  const { units } = usePrefs();
   const [form, setForm] = useState({ name: "", icon: "map-pin", radius: 75, private: false });
   useEffect(() => {
     if (!draft) return;
@@ -46,8 +49,7 @@ export function PlaceDialog({ draft, onClose, onSaved }: { draft: PlaceDraft | n
         body: { ...form, lat: draft!.lat, lon: draft!.lon },
       }),
     onSuccess: (p) => {
-      queryClient.invalidateQueries({ queryKey: ["places"] });
-      queryClient.invalidateQueries({ queryKey: ["timeline"] });
+      refreshLocationData();
       toast("success", t("places.saved", { name: form.name }));
       onSaved?.(p);
       onClose();
@@ -89,8 +91,8 @@ export function PlaceDialog({ draft, onClose, onSaved }: { draft: PlaceDraft | n
             ))}
           </div>
         </fieldset>
-        <Field label={t("places.radius", { m: form.radius })} hint={t("places.radiusHint")}>
-          {(id) => <Slider id={id} label={t("places.radiusLabel")} min={25} max={1000} step={25} value={form.radius} format={(v) => `${v} m`} onChange={(radius) => setForm({ ...form, radius })} />}
+        <Field label={t("places.radius", { length: shortLength(form.radius, units) })} hint={t("places.radiusHint")}>
+          {(id) => <Slider id={id} label={t("places.radiusLabel")} min={25} max={Math.max(1000, form.radius)} step={25} value={form.radius} format={(v) => shortLength(v, units)} onChange={(radius) => setForm({ ...form, radius })} />}
         </Field>
         <Checkbox checked={form.private} onChange={(v) => setForm({ ...form, private: v })} label={t("places.private")} description={t("places.privateHint")} />
         <button type="submit" hidden />

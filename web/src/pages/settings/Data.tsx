@@ -1,5 +1,15 @@
 import { useRef, useState, type DragEvent } from "react";
 
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { CheckCircle2, CircleAlert, Download, FileUp, Loader2, PackagePlus, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { api, queryClient, refreshLocationData, upload, type DataExport, type Import, type PointStats } from "../../lib/api";
+import { bytes, dateTime, number } from "../../lib/format";
+import { usePrefs } from "../../lib/prefs";
+import { Button, ConfirmDialog, Field, Section, cn, useToast } from "../../components/ui";
+import { presetRange, rangeLabel, type Range } from "../../lib/range";
+import { RangePicker, Select } from "../../components/controls";
+
 /** Job histories only grow; show the latest few and expand on request. */
 const RECENT = 5;
 function ShowAll({ total, open, onToggle }: { total: number; open: boolean; onToggle: () => void }) {
@@ -11,14 +21,6 @@ function ShowAll({ total, open, onToggle }: { total: number; open: boolean; onTo
     </div>
   );
 }
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, CircleAlert, Download, FileUp, Loader2, PackagePlus, RefreshCw, Trash2, Undo2 } from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { api, queryClient, upload, type DataExport, type Import, type PointStats } from "../../lib/api";
-import { bytes, dateTime, number } from "../../lib/format";
-import { usePrefs } from "../../lib/prefs";
-import { Button, ConfirmDialog, Field, Section, cn, useToast } from "../../components/ui";
-import { RangePicker, Select, presetRange, rangeLabel, type Range } from "../../components/controls";
 
 const accepted = ".zip,.json,.geojson,.gpx,.csv,.rec";
 
@@ -65,7 +67,8 @@ function ImportSection() {
   const undo = useMutation({
     mutationFn: (i: Import) => api(`/imports/${i.id}`, { method: "DELETE" }),
     onSuccess: () => {
-      ["imports", "stats", "points", "timeline"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      queryClient.invalidateQueries({ queryKey: ["imports"] });
+      refreshLocationData();
       toast("success", t("data.undone"));
       setUndoing(null);
     },
@@ -241,7 +244,7 @@ function MaintenanceSection() {
   const del = useMutation({
     mutationFn: () => api<{ deleted: number }>(`/points?from=${range.from}&to=${range.to}`, { method: "DELETE" }),
     onSuccess: (r) => {
-      ["stats", "points", "timeline", "insights", "days"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      refreshLocationData();
       toast("success", t("data.deleted", { count: r.deleted }));
       setConfirm(false);
     },

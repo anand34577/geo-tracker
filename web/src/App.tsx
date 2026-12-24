@@ -1,15 +1,18 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createBrowserRouter, Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useRouteError } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, CalendarDays, ChevronsUpDown, LogOut, Map as MapIcon, MapPin, Menu, Search, Settings, Share2, ShieldCheck, Users, Zap, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, ChevronsUpDown, Keyboard, LogOut, Map as MapIcon, MapPin, Menu, Search, Settings, Share2, ShieldCheck, Users, Zap, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, queryClient, useConfig, useMe, useUser } from "./lib/api";
 import { useLiveUpdates } from "./lib/live";
 import { useApplyPrefs } from "./lib/prefs";
+import { useGroups } from "./lib/data";
 import { cn, EmptyState, ErrorState, Spinner } from "./components/ui";
 import { Popover } from "./components/controls";
 import { CommandPalette } from "./components/CommandPalette";
 import { Logo } from "./components/Logo";
+import { OfflineBar } from "./components/OfflineBar";
+import { searchKeys, Shortcuts } from "./components/Shortcuts";
 import { Login, Setup } from "./pages/Auth";
 
 // Route-level code splitting: MapLibre only loads with the pages that need it.
@@ -113,11 +116,37 @@ function useSignOut() {
   };
 }
 
+/** Family invitations waiting for an answer; shown as a badge, since nothing else announces them. */
+function useInvites(): number {
+  const user = useUser();
+  return useGroups().data?.filter((g) => g.members.some((m) => m.user_id === user.id && m.status === "invited")).length ?? 0;
+}
+
+function InviteBadge({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  const count = useInvites();
+  if (!count) return null;
+  return <span className={cn("grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-fg", className)} aria-label={t("nav.invites", { count })}>{count}</span>;
+}
+
+/** Names the browser tab after the page, so several tabs and the history can be told apart. */
+function usePageTitle() {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const page = [...primaryNav, { to: "/settings", key: "nav.settings" }, { to: "/admin", key: "nav.admin" }].find((n) => (n.to === "/" ? pathname === "/" : pathname.startsWith(n.to)));
+    document.title = page ? `${t(page.key)} · GeoTracker` : "GeoTracker";
+    return () => { document.title = "GeoTracker"; };
+  }, [pathname, t]);
+}
+
 function Shell() {
   const { t } = useTranslation();
   const loc = useLocation();
   const fullBleed = loc.pathname === "/" || loc.pathname.startsWith("/timeline") || loc.pathname === "/places";
   const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  usePageTitle();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -134,11 +163,13 @@ function Shell() {
     // padding keeps headers, search and the tab bar out of them (no-op where there are no insets).
     <div className="flex h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2">
         {t("nav.skip")}
       </a>
-      <Sidebar onSearch={() => setPalette(true)} />
+      <Sidebar onSearch={() => setPalette(true)} onShortcuts={() => setShortcuts(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
+        <OfflineBar />
         <main id="main" className={cn("min-h-0 flex-1", fullBleed ? "relative" : "overflow-y-auto")}>
           <Suspense fallback={<Spinner />}>
             <Outlet />
@@ -150,7 +181,7 @@ function Shell() {
   );
 }
 
-function Sidebar({ onSearch }: { onSearch: () => void }) {
+function Sidebar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: () => void }) {
   const { t } = useTranslation();
   const user = useUser();
   const signOut = useSignOut();
@@ -175,7 +206,7 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
       <button onClick={onSearch} className="mx-3 mb-2 flex h-9 items-center gap-2.5 rounded-lg border border-side-border px-3 text-sm text-side-muted hover:bg-side-hover hover:text-side-fg">
         <Search className="size-4" aria-hidden />
         <span className="flex-1 text-left">{t("cmd.search")}</span>
-        <kbd className="rounded border border-side-border px-1.5 text-[10px]">{navigator.platform.includes("Mac") ? "⌘K" : "Ctrl K"}</kbd>
+        <kbd className="rounded border border-side-border px-1.5 text-[10px]">{searchKeys}</kbd>
       </button>
       <nav aria-label={t("nav.main")} className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pt-3">
         {navGroups.map((g) => (
@@ -187,7 +218,8 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
                   <>
                     {indicator(isActive)}
                     <n.icon className={cn("size-[18px] transition-colors", isActive && "text-primary")} aria-hidden />
-                    {t(n.key)}
+                    <span className="flex-1">{t(n.key)}</span>
+                    {n.to === "/family" && <InviteBadge />}
                   </>
                 )}
               </NavLink>
@@ -221,6 +253,10 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
           <ChevronsUpDown className="size-4 text-side-muted" aria-hidden />
         </button>
         <Popover anchor={accountBtn} open={menu} onClose={() => setMenu(false)} className="w-56 p-1.5">
+          <button onClick={() => { setMenu(false); onShortcuts(); }} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-fg">
+            <Keyboard className="size-4" aria-hidden />
+            {t("shortcuts.title")}
+          </button>
           <button onClick={signOut} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-fg">
             <LogOut className="size-4" aria-hidden />
             {t("nav.signOut")}
@@ -249,7 +285,10 @@ function MobileNav({ onSearch }: { onSearch: () => void }) {
       <div className="grid h-16 grid-cols-5">
         {tabs.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => tabClass(isActive)}>
-            <n.icon className="size-5" aria-hidden />
+            <span className="relative">
+              <n.icon className="size-5" aria-hidden />
+              {n.to === "/family" && <InviteBadge className="absolute -top-2 -right-3 h-4 min-w-4 px-1 text-[10px]" />}
+            </span>
             {t(n.key)}
           </NavLink>
         ))}

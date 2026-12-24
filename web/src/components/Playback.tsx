@@ -22,8 +22,11 @@ function positionAt(points: PointRow[], ts: number): { lon: number; lat: number 
   return { lat: a[1] + (b[1] - a[1]) * f, lon: a[2] + (b[2] - a[2]) * f };
 }
 
-/** Replays movement over a range: animated head marker, scrubber and speed control. */
-export function Playback({ points, clock, onPosition }: { points: PointRow[]; clock: "24h" | "12h"; onPosition: (p: { lon: number; lat: number } | null) => void }) {
+/**
+ * Replays movement over a range: animated head marker, scrubber and speed control.
+ * `rangeKey` identifies the period: only a new one rewinds, not a live fix that extends today.
+ */
+export function Playback({ points, rangeKey, clock, onPosition }: { points: PointRow[]; rangeKey: string; clock: "24h" | "12h"; onPosition: (p: { lon: number; lat: number } | null) => void }) {
   const { t } = useTranslation();
   const start = points[0]?.[0] ?? 0, end = points.at(-1)?.[0] ?? 0;
   const [time, setTime] = useState(start);
@@ -35,7 +38,7 @@ export function Playback({ points, clock, onPosition }: { points: PointRow[]; cl
     setTime(start);
     setPlaying(false);
     onPosition(null);
-  }, [start, end]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rangeKey, start]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!playing) return;

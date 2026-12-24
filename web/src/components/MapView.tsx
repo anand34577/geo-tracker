@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AttributionControl, LngLatBounds, Map as MLMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import { createPortal } from "react-dom";
 import { Check, Layers, Palette, WifiOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfig, useMe, type PointRow } from "../lib/api";
@@ -9,6 +10,7 @@ import { useIsDark, usePrefs, useSavePrefs } from "../lib/prefs";
 import { Popover, Switch } from "./controls";
 import { cn, Skeleton } from "./ui";
 import { Legend, VizControls } from "./VizPanel";
+import { PlaceIcon } from "./places";
 
 // MapLibre resolves its worker next to its own module file, which does not exist once
 // bundled; Vite builds the worker separately and hands us its URL.
@@ -40,6 +42,7 @@ class CollapsedAttribution extends AttributionControl {
 export type LayerToggles = { path: boolean; points: boolean; heatmap: boolean; visits: boolean; places: boolean; family: boolean };
 export const defaultLayers: LayerToggles = { path: true, points: false, heatmap: false, visits: true, places: true, family: true };
 
+export type PlacePin = { id: number; name: string; icon: string; lon: number; lat: number; active?: boolean };
 export type MapPerson = { id: number; name: string; color: string; lon: number; lat: number; stale?: boolean };
 
 type Props = {
@@ -49,6 +52,9 @@ type Props = {
   points?: PointRow[];
   visits?: { id: number; lon: number; lat: number; active?: boolean }[];
   places?: { id: number; lon: number; lat: number; radius: number }[];
+  /** Saved places as icon markers with their name; circles alone vanish when zoomed out. */
+  placePins?: PlacePin[];
+  onPlaceClick?: (id: number) => void;
   me?: { lon: number; lat: number; acc?: number } | null;
   /** A highlighted stretch (e.g. one trip), drawn over the path with start and end markers; the map zooms to it when `key` changes unless `fly` is false (hover). */
   highlight?: { path: LonLat[]; key: string; fly?: boolean } | null;
@@ -142,6 +148,36 @@ const layerGroups: Record<keyof LayerToggles, string[]> = {
   places: ["places-fill", "places-line"],
   family: [], // DOM markers, toggled separately
 };
+
+/** One saved place on the map. MapLibre positions the element; React draws the icon and name into it. */
+function PlaceMarker({ map, pin, onClick }: { map: MLMap; pin: PlacePin; onClick: () => void }) {
+  const [el] = useState(() => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "gt-place";
+    return b;
+  });
+  const click = useRef(onClick);
+  click.current = onClick;
+  useEffect(() => {
+    const onDomClick = (e: Event) => {
+      e.stopPropagation(); // not also a click on the map beneath, which would add a place
+      click.current();
+    };
+    el.addEventListener("click", onDomClick);
+    const marker = new Marker({ element: el }).setLngLat([pin.lon, pin.lat]).addTo(map);
+    return () => {
+      el.removeEventListener("click", onDomClick);
+      marker.remove();
+    };
+  }, [map, el, pin.lon, pin.lat]);
+  useEffect(() => {
+    el.setAttribute("aria-label", pin.name);
+    el.title = pin.name;
+    el.classList.toggle("gt-place-active", !!pin.active);
+  }, [el, pin.name, pin.active]);
+  return createPortal(<><span className="gt-place-dot"><PlaceIcon name={pin.icon} className="size-4" /></span><span className="gt-place-name">{pin.name}</span></>, el);
+}
 
 function personElement(p: MapPerson, onClick: () => void): HTMLElement {
   const el = document.createElement("button");
@@ -271,6 +307,7 @@ export default function MapView(props: Props) {
   const savePrefs = useSavePrefs();
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
+  const [liveMap, setLiveMap] = useState<MLMap | null>(null); // the same map, for children that draw markers
   const ready = useRef(false);
   const lastFit = useRef<string | undefined>(undefined);
   const sent = useRef(new Map<string, unknown>()); // last input uploaded per source
@@ -344,6 +381,9 @@ export default function MapView(props: Props) {
     appliedStyle.current = styleKey;
     const map = new MLMap({ container: el.current, style: styleUrl, center: [10, 30], zoom: 1.5, attributionControl: false, dragRotate: false });
     mapRef.current = map;
+    setLiveMap(map);
+    const namePlaces = () => el.current?.classList.toggle("gt-place-names", map.getZoom() >= 11);
+    map.on("zoom", namePlaces);
     map.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
     // Top-right, under the layers button: the bottom corners are covered by the floating cards.
     map.addControl(new CollapsedAttribution({ compact: true }), "top-right");
@@ -373,6 +413,7 @@ export default function MapView(props: Props) {
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = propsRef.current.onMapClick ? "crosshair" : ""));
     }
     return () => {
+      setLiveMap(null);
       map.remove();
       mapRef.current = null;
       ready.current = false;
@@ -442,6 +483,7 @@ export default function MapView(props: Props) {
     <div className={cn("relative overflow-hidden bg-surface-2", showMenu && "gt-has-layers", showViz && "gt-has-viz", legend && "gt-has-legend", props.className)}>
       {/* sized with h-full, not absolute: MapLibre's CSS forces position:relative on this element */}
       <div ref={el} className="h-full w-full" role="region" aria-label={props.label} />
+      {liveMap && props.placePins?.map((p) => <PlaceMarker key={p.id} map={liveMap} pin={p} onClick={() => propsRef.current.onPlaceClick?.(p.id)} />)}
       {!styleUrl && <Skeleton className="absolute inset-0 rounded-none" />}
       {/* One control rail: layers + colour-by share a single rounded strip, the legend hangs beneath it. */}
       {(showMenu || showViz) && (

@@ -83,7 +83,7 @@ func TestVisitEditsSearchAndRecap(t *testing.T) {
 	if ins.New == nil || len(ins.New.Places) != 2 || ins.New.Places[0].Name+ins.New.Places[1].Name != "Café KranzlerGym" {
 		t.Fatalf("new places = %+v", ins.New)
 	}
-	if title, body := recapText(time.Now(), &ins, "https://t.example"); title == "" || len(body) < 20 {
+	if title, body := recapText(time.Now(), &ins, "https://t.example", false); title == "" || len(body) < 20 {
 		t.Fatalf("recap text: %q %q", title, body)
 	}
 }

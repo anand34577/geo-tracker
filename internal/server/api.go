@@ -100,7 +100,9 @@ func (s *Server) getPoints(w http.ResponseWriter, r *http.Request, u *store.User
 	if err != nil {
 		// Headers and part of the body are already out. Ending cleanly would hand the client valid-looking
 		// but cut-short JSON, so log and abort the connection and let it see a failed request instead.
-		slog.Error("stream points", "path", r.URL.Path, "err", err)
+		if r.Context().Err() == nil { // a closed tab is not an error
+			slog.Error("stream points", "path", r.URL.Path, "err", err)
+		}
 		panic(http.ErrAbortHandler)
 	}
 	fmt.Fprintf(bw, `],"step":%d,"total":%d}`, step, i)
@@ -205,6 +207,9 @@ func (s *Server) getTimeline(w http.ResponseWriter, r *http.Request, u *store.Us
 			hiddenAt = append(hiddenAt, [2]int64{v.Start, v.End})
 			continue
 		}
+		if sv.id != u.ID {
+			v.Note = "" // notes are private
+		}
 		if sv.approx {
 			v.Name, v.Address, v.Lat, v.Lon, v.Radius, v.CustomName = v.City, "", coarsen(v.Lat), coarsen(v.Lon), 1000, ""
 		}
@@ -294,7 +299,7 @@ func (s *Server) savePlace(w http.ResponseWriter, r *http.Request, u *store.User
 		p.Radius = 75
 	}
 	switch {
-	case p.Name == "" || len(p.Name) > 80:
+	case p.Name == "" || tooLong(p.Name, 80):
 		fail(w, http.StatusBadRequest, "enter a name (up to 80 characters)")
 		return
 	case !(geo.Point{TS: time.Now().UnixMilli(), Lat: p.Lat, Lon: p.Lon}).Valid():
@@ -336,6 +341,32 @@ func (s *Server) deletePlace(w http.ResponseWriter, r *http.Request, u *store.Us
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// placeVisits lists every visit to one saved place as [start, end], newest first.
+func (s *Server) placeVisits(w http.ResponseWriter, r *http.Request, u *store.User) {
+	places, err := s.db.Places(r.Context(), u.ID)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	id := pathID(r)
+	if !slices.ContainsFunc(places, func(p store.Place) bool { return p.ID == id }) {
+		fail(w, http.StatusNotFound, "place not found")
+		return
+	}
+	visits, err := s.db.VisitCenters(r.Context(), u.ID)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	out := [][2]int64{}
+	for _, v := range slices.Backward(visits) {
+		if p := visitPlace(places, v); p != nil && p.ID == id {
+			out = append(out, [2]int64{v.Start, v.End})
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // ── Devices ──────────────────────────────────────────────────
 
 var clients = []string{"colota", "owntracks", "overland", "gpslogger", "traccar", "homeassistant", "other"}
@@ -355,7 +386,7 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request, u *store.U
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" || len(req.Name) > 60 || !slices.Contains(clients, req.Client) {
+	if req.Name == "" || tooLong(req.Name, 60) || !slices.Contains(clients, req.Client) {
 		fail(w, http.StatusBadRequest, "enter a device name and pick an app")
 		return
 	}
@@ -382,6 +413,27 @@ func (s *Server) rotateDeviceToken(w http.ResponseWriter, r *http.Request, u *st
 	}
 	s.audit(r, u.ID, "device.token", strconv.FormatInt(pathID(r), 10))
 	writeJSON(w, http.StatusOK, map[string]string{"token": tok})
+}
+
+func (s *Server) renameDevice(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var req struct{ Name string }
+	if !decode(w, r, &req) {
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || tooLong(req.Name, 60) {
+		fail(w, http.StatusBadRequest, "enter a device name (up to 60 characters)")
+		return
+	}
+	if err := s.db.RenameDevice(r.Context(), u.ID, pathID(r), req.Name); errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusNotFound, "device not found")
+		return
+	} else if err != nil {
+		internal(w, r, err)
+		return
+	}
+	s.audit(r, u.ID, "device.rename", req.Name)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -516,7 +568,11 @@ func (s *Server) writeExport(ctx context.Context, w io.Writer, u *store.User, fo
 		for i, p := range places {
 			tp[i] = transfer.Place{Name: p.Name, Icon: p.Icon, Lat: p.Lat, Lon: p.Lon, Radius: p.Radius, Private: p.Private}
 		}
-		return transfer.WriteNative(w, s.cfg.Version, u.Email, points, tp, anys(visits), anys(trips))
+		fixes, err := s.exportCorrections(ctx, u.ID, from, to, places)
+		if err != nil {
+			return err
+		}
+		return transfer.WriteNative(w, s.cfg.Version, u.Email, points, tp, anys(visits), anys(trips), fixes)
 	}
 	return errors.New("unknown export format")
 }
@@ -632,11 +688,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, me *store.Us
 		return
 	}
 	var req struct {
-		Name     *string `json:"name"`
-		Email    *string `json:"email"`
-		Role     *string `json:"role"`
-		Disabled *bool   `json:"disabled"`
-		Password string  `json:"password"`
+		Name      *string `json:"name"`
+		Email     *string `json:"email"`
+		Role      *string `json:"role"`
+		Disabled  *bool   `json:"disabled"`
+		Password  string  `json:"password"`
+		TwoFactor *bool   `json:"two_factor"` // false: turn it off for someone who lost their phone
 	}
 	if !decode(w, r, &req) {
 		return
@@ -681,6 +738,19 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, me *store.Us
 			internal(w, r, err)
 			return
 		}
+	}
+	if req.TwoFactor != nil && !*req.TwoFactor && target.TwoFactor {
+		// Your own goes through your profile, which asks for the password.
+		if target.ID == me.ID {
+			fail(w, http.StatusConflict, "turn off your own two-factor sign-in in Settings")
+			return
+		}
+		if err := s.db.DisableTwoFactor(r.Context(), target.ID); err != nil {
+			internal(w, r, err)
+			return
+		}
+		target.TwoFactor = false
+		s.audit(r, me.ID, "2fa.off", target.Email)
 	}
 	s.audit(r, me.ID, "user.update", target.Email)
 	writeJSON(w, http.StatusOK, target)
@@ -934,6 +1004,8 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request, _ *store.User) {
 		"https":       strings.HasPrefix(s.baseURL(r), "https://"),
 		"last_backup": last,
 		"backups":     len(backups),
+		// A proxy sits in front but is not in GT_TRUSTED_PROXIES: everyone shares one login limit.
+		"proxy_untrusted": r.Header.Get("X-Forwarded-For") != "" && !s.fromTrustedProxy(r),
 		// Whether webhooks, notification services and Immich may reach loopback/LAN
 		// addresses (GT_BLOCK_PRIVATE_TARGETS). The admin UI warns when it should be on.
 		"outbound_private_blocked": notify.BlockPrivate.Load(),

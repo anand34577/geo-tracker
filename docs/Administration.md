@@ -79,7 +79,7 @@ The same binary has admin commands (Docker: `docker exec geotracker /geotracker 
 | `geotracker serve` | Run the server (the default). |
 | `geotracker backup [file]` | Write a backup now. |
 | `geotracker restore <file>` | Verify and stage a backup; it is applied on the next start. |
-| `GT_NEW_PASSWORD=… geotracker reset-password <email>` | Set a new password (10+ characters) and sign out all sessions. |
+| `GT_NEW_PASSWORD=… geotracker reset-password <email>` | Set a new password (10+ characters), turn off two-factor sign-in and sign out all sessions. |
 | `geotracker healthcheck` | Exit 0 if the server answers (used by Docker). |
 | `geotracker version` | Print the version. |
 
@@ -94,6 +94,6 @@ The same binary has admin commands (Docker: `docker exec geotracker /geotracker 
 
 - Serve over [HTTPS](HTTPS) and set `GT_BASE_URL` and `GT_TRUSTED_PROXIES`.
 - Keep backups off-site and encrypted.
-- Use long passwords (10 characters minimum is enforced) or [single sign-on](Single-Sign-On).
+- Use long passwords (10 characters minimum is enforced) or [single sign-on](Single-Sign-On), and turn on two-factor sign-in (Settings → Profile).
 - Pin an image version and update regularly.
 - Don't expose the data folder; the container and systemd unit already run as an unprivileged user.

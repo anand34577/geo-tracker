@@ -35,7 +35,7 @@ export default function AdminPage() {
 
 // ── Users ────────────────────────────────────────────────────
 
-type UserForm = { id?: number; name: string; email: string; password: string; role: "admin" | "user"; disabled: boolean };
+type UserForm = { id?: number; name: string; email: string; password: string; role: "admin" | "user"; disabled: boolean; two_factor?: boolean };
 const blank: UserForm = { name: "", email: "", password: "", role: "user", disabled: false };
 
 function UsersTab() {
@@ -137,6 +137,9 @@ function UsersTab() {
             {form.id && form.id !== me.id && (
               <Checkbox checked={form.disabled} onChange={(disabled) => setForm({ ...form, disabled })} label={t("admin.disableAccount")} />
             )}
+            {form.id !== me.id && users.data?.find((u) => u.id === form.id)?.two_factor && (
+              <Checkbox checked={!form.two_factor} onChange={(off) => setForm({ ...form, two_factor: !off })} label={t("admin.resetTwoFactor")} />
+            )}
             <button type="submit" hidden />
           </form>
         )}
@@ -223,6 +226,7 @@ function SystemTab() {
         ) : (
           <div className="space-y-4">
             {!s.https && <Notice tone="warning">{t("admin.httpsWarning")}</Notice>}
+            {s.proxy_untrusted && <Notice tone="warning">{t("admin.proxyWarning")}</Notice>}
             {!s.last_backup && <Notice tone="warning">{t("admin.noBackupWarning")}</Notice>}
             {s.counts.users > 1 && !s.outbound_private_blocked && <Notice tone="warning">{t("admin.ssrfWarning")}</Notice>}
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm sm:grid-cols-3">

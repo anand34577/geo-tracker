@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,19 +46,21 @@ type User struct {
 	Prefs        json.RawMessage `json:"prefs"`
 	Disabled     bool            `json:"disabled"`
 	CreatedAt    int64           `json:"created_at"`
+	TwoFactor    bool            `json:"two_factor"`
+	HasPassword  bool            `json:"has_password"` // false: signs in through single sign-on only
 	PasswordHash string          `json:"-"`
 }
 
-const userCols = `id, email, name, role, prefs, disabled_at IS NOT NULL, created_at, password_hash`
+const userCols = `id, email, name, role, prefs, disabled_at IS NOT NULL, created_at, totp_secret <> '', password_hash`
 
 func scanUser(row scanner) (*User, error) {
 	u := &User{}
 	var prefs string
-	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &prefs, &u.Disabled, &u.CreatedAt, &u.PasswordHash)
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &prefs, &u.Disabled, &u.CreatedAt, &u.TwoFactor, &u.PasswordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	u.Prefs = json.RawMessage(prefs)
+	u.Prefs, u.HasPassword = json.RawMessage(prefs), u.PasswordHash != "!"
 	return u, err
 }
 
@@ -183,11 +186,11 @@ func (s *Store) SessionUser(ctx context.Context, hash []byte) (*User, int64, err
 		WHERE s.id_hash = ? AND s.expires_at > ? AND u.disabled_at IS NULL`, hash, now())
 	u := &User{}
 	var prefs string
-	err := row.Scan(&exp, &u.ID, &u.Email, &u.Name, &u.Role, &prefs, &u.Disabled, &u.CreatedAt, &u.PasswordHash)
+	err := row.Scan(&exp, &u.ID, &u.Email, &u.Name, &u.Role, &prefs, &u.Disabled, &u.CreatedAt, &u.TwoFactor, &u.PasswordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, ErrNotFound
 	}
-	u.Prefs = json.RawMessage(prefs)
+	u.Prefs, u.HasPassword = json.RawMessage(prefs), u.PasswordHash != "!"
 	return u, exp, err
 }
 
@@ -277,6 +280,10 @@ func (s *Store) RotateDeviceToken(ctx context.Context, userID, deviceID int64, t
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *Store) RenameDevice(ctx context.Context, userID, id int64, name string) error {
+	return deleted(s.W.ExecContext(ctx, `UPDATE devices SET name = ? WHERE id = ? AND user_id = ?`, name, id, userID))
 }
 
 func (s *Store) DeleteDevice(ctx context.Context, userID, id int64) error {
@@ -437,6 +444,10 @@ func (s *Store) PointStats(ctx context.Context, userID int64) (st PointStats, er
 	return
 }
 
+// beforeDeleted is where a rebuild must start after deleting points from ts on: at the visit
+// before them, which may now last longer, not at the one that is going away.
+func beforeDeleted(ts int64) int64 { return max(ts-1, 0) }
+
 func (s *Store) DeletePoints(ctx context.Context, userID, from, to int64) (int64, error) {
 	res, err := s.W.ExecContext(ctx, `DELETE FROM points WHERE user_id = ? AND ts BETWEEN ? AND ?`, userID, from, to)
 	if err != nil {
@@ -444,7 +455,7 @@ func (s *Store) DeletePoints(ctx context.Context, userID, from, to int64) (int64
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		err = markDirty(ctx, s.W, userID, from)
+		err = markDirty(ctx, s.W, userID, beforeDeleted(from))
 	}
 	return n, err
 }
@@ -540,6 +551,8 @@ type VisitRow struct {
 	NoPlace     bool   `json:"no_place,omitempty"`
 	MergedTo    int64  `json:"merged_to,omitempty"`
 	Hidden      bool   `json:"-"`
+	Note        string `json:"note,omitempty"`   // only ever sent to the owner
+	Manual      bool   `json:"manual,omitempty"` // added by hand
 }
 
 type TripRow struct {
@@ -589,6 +602,8 @@ func (s *Store) Timeline(ctx context.Context, userID, from, to int64) ([]VisitRo
 	if visits, trips, err = s.applyVisitEdits(ctx, userID, visits, trips); err != nil {
 		return nil, nil, err
 	}
+	// A visit added by hand may end before the engine thought it did.
+	visits = slices.DeleteFunc(visits, func(v VisitRow) bool { return v.End < from })
 	return visits, trips, s.applyTripModes(ctx, userID, trips)
 }
 

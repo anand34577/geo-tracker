@@ -14,13 +14,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  addDays, addMonths, endOfDay, endOfMonth, format, isAfter, isBefore, isSameDay, isSameMonth, isToday,
-  startOfDay, startOfMonth, startOfWeek, startOfYear, subDays, subMonths,
+  addDays, addMonths, endOfDay, format, isAfter, isBefore, isSameDay, isSameMonth, isToday,
+  startOfDay, startOfMonth, startOfWeek, subMonths,
 } from "date-fns";
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Minus, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import i18n from "../lib/i18n";
-import { cachedPrefs } from "../lib/prefs";
+import { locale } from "../lib/i18n";
+import { presetRange, presets, rangeLabel, type Range } from "../lib/range";
 import { Button, cn } from "./ui";
 
 // ── Popover: portal-positioned panel anchored to a trigger ───
@@ -442,7 +442,7 @@ export function Calendar({ month, onMonth, start, end, onPick, marked, maxDate, 
     const first = startOfWeek(startOfMonth(month), { weekStartsOn: WEEK_START });
     return Array.from({ length: 42 }, (_, i) => addDays(first, i));
   }, [month]);
-  const weekdays = useMemo(() => days.slice(0, 7).map((d) => d.toLocaleDateString(i18n.language, { weekday: "narrow" })), [days]);
+  const weekdays = useMemo(() => days.slice(0, 7).map((d) => d.toLocaleDateString(locale(), { weekday: "narrow" })), [days]);
 
   useEffect(() => {
     if (!isSameMonth(focus, month)) setFocus(startOfMonth(month));
@@ -459,7 +459,7 @@ export function Calendar({ month, onMonth, start, end, onPick, marked, maxDate, 
     <div className="w-[17.5rem] select-none">
       <div className="mb-2 flex items-center justify-between">
         <Button variant="ghost" size="icon" className="size-8" onClick={() => onMonth(subMonths(month, 1))} aria-label={t("cal.prevMonth")}><ChevronLeft className="size-4" /></Button>
-        <p className="text-sm font-semibold" aria-live="polite">{month.toLocaleDateString(i18n.language, { month: "long", year: "numeric" })}</p>
+        <p className="text-sm font-semibold" aria-live="polite">{month.toLocaleDateString(locale(), { month: "long", year: "numeric" })}</p>
         <Button variant="ghost" size="icon" className="size-8" onClick={() => onMonth(addMonths(month, 1))} aria-label={t("cal.nextMonth")} disabled={!!maxDate && isAfter(startOfMonth(addMonths(month, 1)), maxDate)}><ChevronRight className="size-4" /></Button>
       </div>
       <div className="grid grid-cols-7 text-center text-[11px] font-medium text-subtle" aria-hidden>
@@ -481,7 +481,7 @@ export function Calendar({ month, onMonth, start, end, onPick, marked, maxDate, 
                 tabIndex={isSameDay(d, focus) ? 0 : -1}
                 disabled={disabled}
                 aria-pressed={isStart || isEnd}
-                aria-label={d.toLocaleDateString(i18n.language, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (marked?.[key] ? `, ${t("cal.hasData")}` : "")}
+                aria-label={d.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (marked?.[key] ? `, ${t("cal.hasData")}` : "")}
                 onClick={() => onPick(d)}
                 onPointerEnter={() => onHover?.(d)}
                 onKeyDown={(e) => {
@@ -530,7 +530,7 @@ export function DatePicker({ value, onChange, marked, onMonthChange, maxDate, la
     <>
       <button ref={btn} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className={cn(triggerClass, className)}>
         <CalendarDays className="size-4 text-subtle" aria-hidden />
-        <span className="flex-1 truncate font-medium">{value.toLocaleDateString(i18n.language, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span>
+        <span className="flex-1 truncate font-medium">{value.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span>
         <ChevronDown className="size-4 text-subtle" aria-hidden />
       </button>
       <Popover anchor={btn} open={open} onClose={() => setOpen(false)} className="p-3">
@@ -547,35 +547,6 @@ export function DatePicker({ value, onChange, marked, onMonthChange, maxDate, la
 }
 
 // ── Range picker (dates, optionally with times) ──────────────
-
-export type Range = { from: number; to: number; preset?: string };
-
-export const presets: { id: string; get: () => [Date, Date] }[] = [
-  { id: "today", get: () => [startOfDay(new Date()), endOfDay(new Date())] },
-  { id: "yesterday", get: () => [startOfDay(subDays(new Date(), 1)), endOfDay(subDays(new Date(), 1))] },
-  { id: "last7", get: () => [startOfDay(subDays(new Date(), 6)), endOfDay(new Date())] },
-  { id: "last30", get: () => [startOfDay(subDays(new Date(), 29)), endOfDay(new Date())] },
-  { id: "thisMonth", get: () => [startOfMonth(new Date()), endOfDay(new Date())] },
-  { id: "lastMonth", get: () => [startOfMonth(subMonths(new Date(), 1)), endOfMonth(subMonths(new Date(), 1))] },
-  { id: "thisYear", get: () => [startOfYear(new Date()), endOfDay(new Date())] },
-  { id: "all", get: () => [new Date(2000, 0, 1), endOfDay(new Date())] },
-];
-
-export function presetRange(id: string): Range {
-  const p = presets.find((x) => x.id === id) ?? presets[0];
-  const [a, b] = p.get();
-  return { from: a.getTime(), to: b.getTime(), preset: p.id };
-}
-
-export function rangeLabel(r: Range): string {
-  if (r.preset) return i18n.t(`range.${r.preset}`);
-  const a = new Date(r.from), b = new Date(r.to);
-  const withTime = a.getHours() + a.getMinutes() !== 0 || !(b.getHours() === 23 && b.getMinutes() === 59);
-  const d = (x: Date) => x.toLocaleDateString(i18n.language, { day: "numeric", month: "short", year: a.getFullYear() === b.getFullYear() ? undefined : "numeric" });
-  const tm = (x: Date) => x.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: cachedPrefs().clock === "12h" });
-  if (isSameDay(a, b)) return withTime ? `${d(a)}, ${tm(a)} – ${tm(b)}` : d(a);
-  return withTime ? `${d(a)} ${tm(a)} – ${d(b)} ${tm(b)}` : `${d(a)} – ${d(b)}`;
-}
 
 export function RangePicker({ value, onChange, marked, onMonthChange, label, className, allowAll = true }: {
   value: Range;

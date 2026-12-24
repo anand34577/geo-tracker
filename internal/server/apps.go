@@ -41,30 +41,18 @@ func (s *Server) bearerUser(r *http.Request) (*store.User, int, string) {
 // appLogin exchanges email + password for an app token (scopes read, write, ingest).
 func (s *Server) appLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Email      string `json:"email"`
-		Password   string `json:"password"`
+		loginReq
 		DeviceName string `json:"device_name"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
-	email, _ := cleanEmail(req.Email)
-	if !s.loginAllowed(r, email) {
-		fail(w, http.StatusTooManyRequests, "too many attempts, try again in 15 minutes")
-		return
-	}
-	u, err := s.db.UserByEmail(r.Context(), email)
-	hash := dummyHash
-	if err == nil {
-		hash = u.PasswordHash
-	}
-	if !checkPassword(hash, req.Password) || err != nil || u.Disabled {
-		s.audit(r, 0, "login.failed", email+" (app)")
-		fail(w, http.StatusUnauthorized, "wrong email or password")
+	u := s.checkLogin(w, r, req.loginReq, " (app)")
+	if u == nil {
 		return
 	}
 	name := strings.TrimSpace(req.DeviceName)
-	if name == "" || len(name) > 60 {
+	if name == "" || tooLong(name, 60) {
 		name = "App"
 	}
 	tok := newToken()
