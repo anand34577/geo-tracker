@@ -56,6 +56,7 @@ class TimelineBuilder(
                 rejected++
                 return
             }
+            if (p.ts - l.ts > MAX_SILENCE_MS) finish()
         }
         rejected = 0
         last = p
@@ -81,14 +82,18 @@ class TimelineBuilder(
         push(p)
     }
 
+    /** Flushes the open stay or trip, at the end of the stream or before a long silence. */
     fun finish(): TimelineBuilder {
         if (cluster.isEmpty()) return this
         val lastC = cluster.last()
         if (lastC.ts - cluster[0].ts >= stayMinMs) {
-            emitStay(lastC.ts); return this
+            emitStay(lastC.ts)
+        } else {
+            trip.addAll(cluster)
+            closeTrip()
         }
-        trip.addAll(cluster)
-        closeTrip()
+        cluster.clear(); sumLat = 0.0; sumLon = 0.0
+        trip = ArrayList()
         return this
     }
 
@@ -159,6 +164,9 @@ class TimelineBuilder(
         const val WALK_SPEED = 1.4
         const val MIN_TRIP_M = 30.0
         const val MERGE_GAP_MS = 30 * 60_000L
+
+        /** Longer silence ends a stay or trip; same value as maxSilenceMs on the server. */
+        const val MAX_SILENCE_MS = 48 * 60 * 60_000L
 
         // ponytail: transparent heuristics, no ML; users can correct the mode later.
         fun classify(speeds: List<Double>, dist: Double, durMs: Long): Pair<String, Double> {

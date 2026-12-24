@@ -33,4 +33,16 @@ class TimelineTest {
         assertEquals(1, b.trips.size)
         assertEquals("drive", b.trips[0].mode)
     }
+
+    // Mirrors TestLongSilenceEndsStay on the server.
+    @Test
+    fun longSilenceEndsStay() {
+        val day = 24 * 60 * minute
+        val b = TimelineBuilder()
+        (dwell(t0, 30 * minute, minute, 52.52, 13.405) + dwell(t0 + 300 * day, 30 * minute, minute, 52.52, 13.405)).forEach(b::add)
+        b.finish()
+        assertEquals(2, b.visits.size)
+        assertEquals(t0 + 30 * minute, b.visits[0].end)
+        assertEquals(0, b.trips.size)
+    }
 }
