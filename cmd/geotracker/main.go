@@ -30,7 +30,7 @@ Usage:
   geotracker [serve]                     run the server (default)
   geotracker backup [file.db.gz]         write a backup now
   geotracker restore <file>              stage a backup; applied on next start
-  geotracker reset-password <email>      set a new password (reads it from GT_NEW_PASSWORD)
+  geotracker reset-password <email>      set a new password (reads it from GT_NEW_PASSWORD) and turn off two-factor sign-in
   geotracker version
 
 Environment:
@@ -238,6 +238,12 @@ func resetPassword(ctx context.Context, dataDir string) error {
 	}
 	if err := db.SetPassword(ctx, u.ID, server.HashPassword(pw), nil); err != nil {
 		return err
+	}
+	if u.TwoFactor { // the way back in after losing the phone and the recovery codes
+		if err := db.DisableTwoFactor(ctx, u.ID); err != nil {
+			return err
+		}
+		fmt.Println("Two-factor sign-in was turned off; turn it on again in Settings.")
 	}
 	fmt.Println("Password updated; all sessions of", u.Email, "were signed out.")
 	return nil

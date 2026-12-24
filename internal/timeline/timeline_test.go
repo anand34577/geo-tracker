@@ -156,3 +156,23 @@ func TestBusJumpIgnored(t *testing.T) {
 		t.Fatalf("trip distance %.0f m includes the spike", d)
 	}
 }
+
+// No data for months is not a months-long stay (or trip), but a phone lying still over a day is.
+func TestLongSilenceEndsStay(t *testing.T) {
+	const day = 24 * 60 * minute
+	b := run(append(dwell(t0, 30*minute, minute, 52.52, 13.405), dwell(t0+300*day, 30*minute, minute, 52.52, 13.405)...))
+	if len(b.Visits) != 2 || len(b.Trips) != 0 {
+		t.Fatalf("visits = %+v, trips = %+v", b.Visits, b.Trips)
+	}
+	if b.Visits[0].End != t0+30*minute || b.Visits[1].Start != t0+300*day {
+		t.Errorf("the silence was counted as time there: %+v", b.Visits)
+	}
+	b = run(append(dwell(t0, 30*minute, minute, 52.52, 13.405), dwell(t0+300*day, 30*minute, minute, 48.13, 11.57)...))
+	if len(b.Visits) != 2 || len(b.Trips) != 0 {
+		t.Errorf("another city after a long silence: visits = %+v, trips = %+v", b.Visits, b.Trips)
+	}
+	b = run(append(dwell(t0, 30*minute, minute, 52.52, 13.405), dwell(t0+day, 30*minute, minute, 52.52, 13.405)...))
+	if len(b.Visits) != 1 {
+		t.Errorf("a quiet day at home must stay one visit: %+v", b.Visits)
+	}
+}

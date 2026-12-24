@@ -29,7 +29,7 @@ func (s *Server) listGroups(w http.ResponseWriter, r *http.Request, u *store.Use
 
 func groupName(w http.ResponseWriter, name string) (string, bool) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 60 {
+	if name == "" || tooLong(name, 60) {
 		fail(w, http.StatusBadRequest, "give the group a name (up to 60 characters)")
 		return "", false
 	}

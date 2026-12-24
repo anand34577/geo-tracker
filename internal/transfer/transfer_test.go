@@ -53,7 +53,7 @@ func TestRoundTrips(t *testing.T) {
 		{"x.geojson", func(w io.Writer) error { return WriteGeoJSON(w, iter) }},
 		{"x.csv", func(w io.Writer) error { return WriteCSV(w, iter) }},
 		{"x.zip", func(w io.Writer) error {
-			return WriteNative(w, "test", "a@b.c", iter, []Place{{Name: "Home", Lat: 1, Lon: 2, Radius: 50}}, nil, nil)
+			return WriteNative(w, "test", "a@b.c", iter, []Place{{Name: "Home", Lat: 1, Lon: 2, Radius: 50}}, nil, nil, Corrections{})
 		}},
 	}
 	for _, c := range cases {

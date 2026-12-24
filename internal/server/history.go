@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -17,6 +18,9 @@ import (
 
 // ── Timeline corrections: rename, re-place, delete, merge ────
 
+// maxNote is in characters.
+const maxNote = 2000
+
 // patchVisit changes the user's correction of one visit. Fields left out keep their value;
 // place_id 0 = automatic, -1 = "not one of my places".
 func (s *Server) patchVisit(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -26,6 +30,7 @@ func (s *Server) patchVisit(w http.ResponseWriter, r *http.Request, u *store.Use
 		PlaceID *int64  `json:"place_id"`
 		Hidden  *bool   `json:"hidden"`
 		MergeTo *int64  `json:"merge_to"`
+		Note    *string `json:"note"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -47,8 +52,14 @@ func (s *Server) patchVisit(w http.ResponseWriter, r *http.Request, u *store.Use
 		return
 	}
 	if req.Name != nil {
-		if e.Name = strings.TrimSpace(*req.Name); len(e.Name) > 80 {
+		if e.Name = strings.TrimSpace(*req.Name); tooLong(e.Name, 80) {
 			fail(w, http.StatusBadRequest, "names can be up to 80 characters")
+			return
+		}
+	}
+	if req.Note != nil {
+		if e.Note = strings.TrimSpace(*req.Note); tooLong(e.Note, maxNote) {
+			fail(w, http.StatusBadRequest, "notes can be up to 2000 characters")
 			return
 		}
 	}
@@ -78,6 +89,105 @@ func (s *Server) patchVisit(w http.ResponseWriter, r *http.Request, u *store.Use
 	// Places' visit counts and insights read the corrected timeline too.
 	s.hub.Publish(u.ID, "timeline", map[string]any{"from": req.Start})
 	writeJSON(w, http.StatusOK, e)
+}
+
+// removedVisits lists the visits the user deleted from their timeline in a range, so they can be put back.
+func (s *Server) removedVisits(w http.ResponseWriter, r *http.Request, u *store.User) {
+	from, to, ok := timeRange(r)
+	if !ok {
+		fail(w, http.StatusBadRequest, "invalid from/to")
+		return
+	}
+	visits, err := s.db.RemovedVisits(r.Context(), u.ID, from, to)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	places, err := s.db.Places(r.Context(), u.ID)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	type removed struct {
+		Start int64  `json:"start"`
+		End   int64  `json:"end"`
+		Name  string `json:"name"`
+	}
+	out := make([]removed, 0, len(visits))
+	for _, v := range visits {
+		_, ps := placeKey(places, v)
+		out = append(out, removed{v.Start, v.End, ps.Name})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ── On this day ──────────────────────────────────────────────
+
+type memory struct {
+	Day      string   `json:"day"`
+	Years    int      `json:"years"`
+	Places   []string `json:"places"` // longest stays first
+	Distance float64  `json:"distance"`
+}
+
+const (
+	memoryYears  = 10
+	memoryPlaces = 3
+)
+
+// memories summarizes the same calendar day (?date=yyyy-MM-dd) in earlier years.
+func (s *Server) memories(w http.ResponseWriter, r *http.Request, u *store.User) {
+	loc := tzParam(r)
+	day, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), loc)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "date must be yyyy-mm-dd")
+		return
+	}
+	places, err := s.db.Places(r.Context(), u.ID)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	out := []memory{}
+	for n := 1; n <= memoryYears; n++ {
+		d := time.Date(day.Year()-n, day.Month(), day.Day(), 0, 0, 0, 0, loc)
+		if d.Day() != day.Day() {
+			continue // 29 February
+		}
+		from, to := d.UnixMilli(), d.AddDate(0, 0, 1).UnixMilli()-1
+		visits, trips, err := s.db.Timeline(r.Context(), u.ID, from, to)
+		if err != nil {
+			internal(w, r, err)
+			return
+		}
+		m := memory{Day: d.Format(time.DateOnly), Years: n, Places: []string{}}
+		stay := map[string]int64{}
+		for _, v := range visits {
+			if _, ps := placeKey(places, v); ps.Name != "" {
+				stay[ps.Name] += min(v.End, to) - max(v.Start, from)
+			}
+		}
+		for name := range stay {
+			m.Places = append(m.Places, name)
+		}
+		sort.Slice(m.Places, func(i, j int) bool {
+			a, b := m.Places[i], m.Places[j]
+			if stay[a] != stay[b] {
+				return stay[a] > stay[b]
+			}
+			return a < b
+		})
+		m.Places = m.Places[:min(len(m.Places), memoryPlaces)]
+		for _, t := range trips {
+			if t.Start >= from {
+				m.Distance += t.Distance
+			}
+		}
+		if len(visits)+len(trips) > 0 {
+			out = append(out, m)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ── "When was I last at …?" ──────────────────────────────────
@@ -132,7 +242,7 @@ func (s *Server) searchVisits(w http.ResponseWriter, r *http.Request, u *store.U
 	hits := map[string]*placeHit{}
 	for _, v := range visits {
 		key, ps := placeKey(places, v)
-		hay := strings.ToLower(ps.Name + " " + v.Address + " " + v.City)
+		hay := strings.ToLower(ps.Name + " " + v.Address + " " + v.City + " " + v.Note)
 		if !strings.Contains(hay, needle) {
 			continue
 		}
@@ -321,14 +431,36 @@ func (s *Server) sendMonthlyRecaps(ctx context.Context) {
 		if ins.DaysTracked == 0 {
 			continue
 		}
-		title, body := recapText(start, ins, s.cfg.BaseURL)
+		imperial := false
+		if u, err := s.db.UserByID(ctx, uid); err == nil {
+			var prefs struct{ Units string }
+			json.Unmarshal(u.Prefs, &prefs)
+			imperial = prefs.Units == "imperial"
+		}
+		title, body := recapText(start, ins, s.cfg.BaseURL, imperial)
 		s.notifyUser(uid, "monthly_recap", title, body)
 	}
 }
 
-func recapText(month time.Time, ins *insightsOut, baseURL string) (string, string) {
+// plural writes a count with its noun: "1 place", "3 places".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// tripModeText completes "Longest trip: 12.3 km by …".
+var tripModeText = map[string]string{"walk": " on foot", "cycle": " by bike", "drive": " by car", "train": " by train", "flight": " by plane"}
+
+func recapText(month time.Time, ins *insightsOut, baseURL string, imperial bool) (string, string) {
+	unit, per := "km", 1000.0
+	if imperial {
+		unit, per = "mi", 1609.344
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s: %.0f km travelled, %d places, %d days tracked.\n", month.Format("January 2006"), ins.Distance/1000, ins.Places, ins.DaysTracked)
+	fmt.Fprintf(&b, "%s: %.0f %s travelled, %s, %s tracked.\n", month.Format("January 2006"), ins.Distance/per, unit,
+		plural(ins.Places, "place", "places"), plural(ins.DaysTracked, "day", "days"))
 	if len(ins.TopPlaces) > 0 {
 		names := []string{}
 		for _, p := range ins.TopPlaces[:min(3, len(ins.TopPlaces))] {
@@ -341,10 +473,10 @@ func recapText(month time.Time, ins *insightsOut, baseURL string) (string, strin
 		}
 	}
 	if ins.New != nil && len(ins.New.Places)+len(ins.New.Cities) > 0 {
-		fmt.Fprintf(&b, "New this month: %d places, %d cities.\n", len(ins.New.Places), len(ins.New.Cities))
+		fmt.Fprintf(&b, "New this month: %s, %s.\n", plural(len(ins.New.Places), "place", "places"), plural(len(ins.New.Cities), "city", "cities"))
 	}
 	if ins.LongestTrip != nil {
-		fmt.Fprintf(&b, "Longest trip: %.1f km by %s.\n", ins.LongestTrip.Distance/1000, ins.LongestTrip.Mode)
+		fmt.Fprintf(&b, "Longest trip: %.1f %s%s.\n", ins.LongestTrip.Distance/per, unit, tripModeText[ins.LongestTrip.Mode])
 	}
 	if baseURL != "" {
 		fmt.Fprintf(&b, "\nSee your recap: %s/insights/recap/%s", strings.TrimRight(baseURL, "/"), month.Format("2006-01"))

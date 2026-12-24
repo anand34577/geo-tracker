@@ -235,10 +235,8 @@ func (s *Server) runImport(ctx context.Context, imp *store.Import) {
 		},
 		Place: func(p transfer.Place) error {
 			// Re-importing an archive (or resuming an interrupted import) must not duplicate places.
-			for _, e := range existing {
-				if e.Name == p.Name && geo.Distance(e.Lat, e.Lon, p.Lat, p.Lon) < 5 {
-					return nil
-				}
+			if samePlace(existing, p) != nil {
+				return nil
 			}
 			np := &store.Place{Name: p.Name, Icon: p.Icon, Lat: p.Lat, Lon: p.Lon, Radius: p.Radius, Private: p.Private}
 			if np.Icon == "" {
@@ -253,6 +251,7 @@ func (s *Server) runImport(ctx context.Context, imp *store.Import) {
 			existing = append(existing, *np)
 			return nil
 		},
+		Corrections: func(c transfer.Corrections) error { return s.importCorrections(ctx, imp.UserID, c, existing) },
 	})
 	if err == nil {
 		err = flush()
@@ -283,7 +282,7 @@ func (s *Server) runImport(ctx context.Context, imp *store.Import) {
 func (s *Server) maintenanceLoop(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
-	alertedDay := "" // one backup-failure alert per day, not one per retry
+	alertedDay := ""      // one backup-failure alert per day, not one per retry
 	var retryAt time.Time // after a failed backup wait before trying again (a full disk will not fix itself in a minute)
 	backoff := 5 * time.Minute
 	housekeeping := func() {

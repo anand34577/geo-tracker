@@ -42,6 +42,9 @@ const (
 	walkSpeed  = 1.4   // m/s; used to estimate when we left after a silent gap
 	minTripM   = 30.0  // shorter "trips" are GPS jitter between two stays
 	mergeGapMs = 30 * 60 * 1000
+	// Silence longer than this says nothing about where the phone was: a stay or trip ends at the last
+	// fix before it. Shorter gaps are bridged, since most apps go quiet while the phone lies still.
+	maxSilenceMs = 48 * 60 * 60 * 1000
 )
 
 // IsJump reports whether moving from a to b is physically implausible, i.e. b is a glitch.
@@ -101,6 +104,9 @@ func (b *Builder) Add(p geo.Point) {
 			b.rejected++
 			return
 		}
+		if p.TS-b.last.TS > maxSilenceMs {
+			b.Finish()
+		}
 	}
 	b.rejected, b.last, b.hasLast = 0, p, true
 
@@ -131,11 +137,14 @@ func (b *Builder) Add(p geo.Point) {
 	b.push(p)
 }
 
-// Finish flushes the open stay or trip at the end of the stream.
+// Finish flushes the open stay or trip, at the end of the stream or before a long silence.
 func (b *Builder) Finish() {
 	if len(b.cluster) == 0 {
 		return
 	}
+	defer func() { // whatever comes next starts from a clean slate
+		b.cluster, b.trip, b.sumLat, b.sumLon = nil, nil, 0, 0
+	}()
 	if last := b.cluster[len(b.cluster)-1]; last.TS-b.cluster[0].TS >= b.P.StayMinMs {
 		b.emitStay(last.TS)
 		return

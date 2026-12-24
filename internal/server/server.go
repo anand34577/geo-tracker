@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"geotracker/internal/geo"
 	"geotracker/internal/geocode"
@@ -94,6 +95,9 @@ func (s *Server) Handler() http.Handler {
 	handle("GET /api/v1/me", s.user(s.getMe))
 	handle("PATCH /api/v1/me", s.user(s.patchMe))
 	handle("POST /api/v1/me/password", s.user(s.changePassword))
+	handle("POST /api/v1/me/2fa/new", s.user(s.newTwoFactor))
+	handle("POST /api/v1/me/2fa/enable", s.user(s.enableTwoFactor))
+	handle("POST /api/v1/me/2fa/disable", s.user(s.disableTwoFactor))
 	handle("GET /api/v1/config", s.user(s.getConfig))
 
 	// Location data
@@ -125,7 +129,11 @@ func (s *Server) Handler() http.Handler {
 	handle("PUT /api/v1/me/retention", s.user(s.putRetention))
 	handle("PUT /api/v1/trips/mode", s.user(s.setTripMode))
 	handle("PATCH /api/v1/visits", s.user(s.patchVisit))
+	handle("POST /api/v1/visits", s.user(s.addVisit))
+	handle("DELETE /api/v1/visits/{start}", s.user(s.removeManualVisit))
 	handle("GET /api/v1/visits/search", s.user(s.searchVisits))
+	handle("GET /api/v1/visits/removed", s.user(s.removedVisits))
+	handle("GET /api/v1/memories", s.user(s.memories))
 	handle("POST /api/v1/points", s.user(s.postPoint))
 	handle("GET /api/v1/admin/audit", s.admin(s.auditLog))
 	handle("GET /api/v1/me/integrations", s.user(s.getIntegrations))
@@ -160,11 +168,13 @@ func (s *Server) Handler() http.Handler {
 	handle("POST /api/v1/places", s.user(s.savePlace))
 	handle("PUT /api/v1/places/{id}", s.user(s.savePlace))
 	handle("DELETE /api/v1/places/{id}", s.user(s.deletePlace))
+	handle("GET /api/v1/places/{id}/visits", s.user(s.placeVisits))
 
 	// Devices
 	handle("GET /api/v1/devices", s.user(s.listDevices))
 	handle("POST /api/v1/devices", s.user(s.createDevice))
 	handle("POST /api/v1/devices/{id}/token", s.user(s.rotateDeviceToken))
+	handle("PATCH /api/v1/devices/{id}", s.user(s.renameDevice))
 	handle("DELETE /api/v1/devices/{id}", s.user(s.deleteDevice))
 	handle("GET /api/v1/devices/{id}/health", s.user(s.deviceHealth))
 
@@ -230,7 +240,9 @@ func fail(w http.ResponseWriter, status int, msg string) {
 }
 
 func internal(w http.ResponseWriter, r *http.Request, err error) {
-	slog.Error("request failed", "path", r.URL.Path, "err", err)
+	if r.Context().Err() == nil { // the client hanging up is not an error
+		slog.Error("request failed", "path", r.URL.Path, "err", err)
+	}
 	fail(w, http.StatusInternalServerError, "internal error")
 }
 
@@ -241,6 +253,9 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
+
+// tooLong counts characters, not bytes: a name in Hindi or Greek gets as much room as one in English.
+func tooLong(s string, limit int) bool { return utf8.RuneCountInString(s) > limit }
 
 func pathID(r *http.Request) int64 {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+
+	"geotracker/internal/geo"
 )
 
 // ── Visit corrections ────────────────────────────────────────
@@ -16,26 +18,33 @@ type VisitEdit struct {
 	NoPlace bool   `json:"no_place"`
 	Hidden  bool   `json:"hidden"`
 	MergeTo int64  `json:"merge_to"`
+	Note    string `json:"note"`
+	EndAt   int64  `json:"end_at"` // added by hand: when it ended (0 = a detected visit)
 }
 
 func (e VisitEdit) empty() bool {
-	return e.Name == "" && e.PlaceID == 0 && !e.NoPlace && !e.Hidden && e.MergeTo == 0
+	return e.Name == "" && e.PlaceID == 0 && !e.NoPlace && !e.Hidden && e.MergeTo == 0 && e.Note == "" && e.EndAt == 0
 }
 
 // visitSlack matches an edit to a recomputed visit starting within 2 minutes of it.
 const visitSlack = 120_000
 
+// visitEditCols and scanVisitEdit keep the queries below in step.
+const visitEditCols = `start_ts, name, COALESCE(place_id, 0), no_place, hidden, merge_to, note, end_at`
+
+func scanVisitEdit(row scanner) (e VisitEdit, err error) {
+	err = row.Scan(&e.Start, &e.Name, &e.PlaceID, &e.NoPlace, &e.Hidden, &e.MergeTo, &e.Note, &e.EndAt)
+	return
+}
+
 // VisitEditAt returns the edit for the visit starting near `start` (zero value if none).
 func (s *Store) VisitEditAt(ctx context.Context, userID, start int64) (VisitEdit, error) {
-	var e VisitEdit
-	var place sql.NullInt64
-	err := s.R.QueryRowContext(ctx, `SELECT start_ts, name, place_id, no_place, hidden, merge_to FROM visit_edits
+	e, err := scanVisitEdit(s.R.QueryRowContext(ctx, `SELECT `+visitEditCols+` FROM visit_edits
 		WHERE user_id = ? AND start_ts BETWEEN ? AND ? ORDER BY ABS(start_ts - ?) LIMIT 1`,
-		userID, start-visitSlack, start+visitSlack, start).Scan(&e.Start, &e.Name, &place, &e.NoPlace, &e.Hidden, &e.MergeTo)
+		userID, start-visitSlack, start+visitSlack, start))
 	if err == sql.ErrNoRows {
 		return VisitEdit{Start: start}, nil
 	}
-	e.PlaceID = place.Int64
 	return e, err
 }
 
@@ -50,8 +59,8 @@ func (s *Store) SaveVisitEdit(ctx context.Context, userID int64, e VisitEdit) er
 		return err
 	}
 	if !e.empty() {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_edits (user_id, start_ts, name, place_id, no_place, hidden, merge_to) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			userID, e.Start, e.Name, nullID(e.PlaceID), e.NoPlace, e.Hidden, e.MergeTo); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_edits (user_id, start_ts, name, place_id, no_place, hidden, merge_to, note, end_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			userID, e.Start, e.Name, nullID(e.PlaceID), e.NoPlace, e.Hidden, e.MergeTo, e.Note, e.EndAt); err != nil {
 			return err
 		}
 	}
@@ -65,20 +74,18 @@ func (s *Store) applyVisitEdits(ctx context.Context, userID int64, visits []Visi
 	if len(visits) == 0 {
 		return visits, trips, nil
 	}
-	rows, err := s.R.QueryContext(ctx, `SELECT start_ts, name, place_id, no_place, hidden, merge_to FROM visit_edits WHERE user_id = ? AND start_ts BETWEEN ? AND ?`,
+	rows, err := s.R.QueryContext(ctx, `SELECT `+visitEditCols+` FROM visit_edits WHERE user_id = ? AND start_ts BETWEEN ? AND ?`,
 		userID, visits[0].Start-visitSlack, visits[len(visits)-1].Start+visitSlack)
 	if err != nil {
 		return nil, nil, err
 	}
 	var edits []VisitEdit
 	for rows.Next() {
-		var e VisitEdit
-		var place sql.NullInt64
-		if err := rows.Scan(&e.Start, &e.Name, &place, &e.NoPlace, &e.Hidden, &e.MergeTo); err != nil {
+		e, err := scanVisitEdit(rows)
+		if err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
-		e.PlaceID = place.Int64
 		edits = append(edits, e)
 	}
 	rows.Close()
@@ -96,7 +103,12 @@ func (s *Store) applyVisitEdits(ctx context.Context, userID int64, visits []Visi
 			if d := v.Start - e.Start; d < -visitSlack || d > visitSlack {
 				continue
 			}
-			v.Edited = true
+			v.Manual = e.EndAt > 0
+			v.Edited = e.Name != "" || e.PlaceID != 0 || e.NoPlace || e.MergeTo != 0
+			v.Note = e.Note
+			if e.EndAt > v.Start {
+				v.End = min(v.End, e.EndAt)
+			}
 			v.CustomName, v.PinnedPlace, v.NoPlace = e.Name, e.PlaceID, e.NoPlace
 			if e.Hidden {
 				v.Hidden = true
@@ -119,6 +131,145 @@ func (s *Store) applyVisitEdits(ctx context.Context, userID int64, visits []Visi
 		return false
 	})
 	return out, trips, nil
+}
+
+// RemovedVisits returns the visits overlapping [from, to] that the user deleted from the timeline.
+func (s *Store) RemovedVisits(ctx context.Context, userID, from, to int64) ([]VisitRow, error) {
+	rows, err := s.R.QueryContext(ctx, `SELECT v.start_ts, v.end_ts, v.lat, v.lon, COALESCE(NULLIF(e.name, ''), g.name, ''), COALESCE(e.place_id, 0), e.no_place
+		FROM visit_edits e
+		JOIN visits v ON v.user_id = e.user_id AND v.start_ts BETWEEN e.start_ts - ? AND e.start_ts + ?
+		LEFT JOIN geocode_cache g ON g.id = v.geocode_id
+		WHERE e.user_id = ? AND e.hidden = 1 AND v.end_ts >= ? AND v.start_ts <= ? ORDER BY v.start_ts`,
+		visitSlack, visitSlack, userID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VisitRow
+	for rows.Next() {
+		var v VisitRow
+		if err := rows.Scan(&v.Start, &v.End, &v.Lat, &v.Lon, &v.Name, &v.PinnedPlace, &v.NoPlace); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// ── Visits added by hand ─────────────────────────────────────
+
+// HasVisitsWithoutPoints reports whether raw points no longer reach back to the visits after
+// ts: retention deletes points but keeps the visits made from them.
+func (s *Store) HasVisitsWithoutPoints(ctx context.Context, userID, ts int64) (found bool, err error) {
+	err = s.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM visits WHERE user_id = ?1 AND end_ts >= ?2
+		AND start_ts < COALESCE((SELECT MIN(ts) FROM points WHERE user_id = ?1), 9e18))`, userID, ts).Scan(&found)
+	return
+}
+
+// AddManualVisit stores the points of a visit added by hand and the end the user gave it.
+func (s *Store) AddManualVisit(ctx context.Context, userID, start, end int64, pts []geo.Point) error {
+	if err := s.SaveVisitEdit(ctx, userID, VisitEdit{Start: start, EndAt: end}); err != nil {
+		return err
+	}
+	_, err := s.InsertPoints(ctx, userID, 0, 0, pts)
+	return err
+}
+
+// RemoveManualVisit deletes a visit added by hand with its points. Fixes a phone uploaded
+// late for the same time are somewhere else (or have a device) and stay.
+func (s *Store) RemoveManualVisit(ctx context.Context, userID, start int64) error {
+	e, err := s.VisitEditAt(ctx, userID, start)
+	if err != nil {
+		return err
+	}
+	if e.EndAt == 0 {
+		return ErrNotFound
+	}
+	tx, err := s.W.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM points WHERE user_id = ?1 AND device_id IS NULL AND ts BETWEEN ?2 AND ?3
+		AND (lat, lon) = (SELECT lat, lon FROM points WHERE user_id = ?1 AND ts = ?2)`, userID, e.Start, e.EndAt); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM visit_edits WHERE user_id = ? AND start_ts = ?`, userID, e.Start); err != nil {
+		return err
+	}
+	if err := markDirty(ctx, tx, userID, beforeDeleted(e.Start)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ── Corrections in the archive ───────────────────────────────
+
+// TripEdit is the user's correction of one trip's transport mode.
+type TripEdit struct {
+	Start int64
+	Mode  string
+}
+
+// Corrections returns everything the user changed by hand on their timeline.
+func (s *Store) Corrections(ctx context.Context, userID int64) ([]VisitEdit, []TripEdit, error) {
+	rows, err := s.R.QueryContext(ctx, `SELECT `+visitEditCols+` FROM visit_edits WHERE user_id = ? ORDER BY start_ts`, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var visits []VisitEdit
+	for rows.Next() {
+		e, err := scanVisitEdit(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		visits = append(visits, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	trows, err := s.R.QueryContext(ctx, `SELECT start_ts, mode FROM trip_modes WHERE user_id = ? ORDER BY start_ts`, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer trows.Close()
+	var trips []TripEdit
+	for trows.Next() {
+		var e TripEdit
+		if err := trows.Scan(&e.Start, &e.Mode); err != nil {
+			return nil, nil, err
+		}
+		trips = append(trips, e)
+	}
+	return visits, trips, trows.Err()
+}
+
+// AddCorrections restores corrections from an archive. Ones made here since then win.
+func (s *Store) AddCorrections(ctx context.Context, userID int64, visits []VisitEdit, trips []TripEdit) error {
+	tx, err := s.W.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, e := range visits {
+		if e.empty() {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO visit_edits (user_id, start_ts, name, place_id, no_place, hidden, merge_to, note, end_at)
+			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM visit_edits WHERE user_id = ? AND start_ts BETWEEN ? AND ?)`,
+			userID, e.Start, e.Name, nullID(e.PlaceID), e.NoPlace, e.Hidden, e.MergeTo, e.Note, e.EndAt, userID, e.Start-visitSlack, e.Start+visitSlack); err != nil {
+			return err
+		}
+	}
+	for _, e := range trips {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO trip_modes (user_id, start_ts, mode)
+			SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM trip_modes WHERE user_id = ? AND start_ts BETWEEN ? AND ?)`,
+			userID, e.Start, e.Mode, userID, e.Start-visitSlack, e.Start+visitSlack); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ── Device health ────────────────────────────────────────────

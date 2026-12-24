@@ -109,7 +109,7 @@ type photo struct {
 }
 
 const (
-	photoPageSize  = 200
+	photoPageSize = 200
 	maxPhotoPages = 10 // up to 2000 photos in one range
 )
 

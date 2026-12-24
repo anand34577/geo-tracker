@@ -42,8 +42,8 @@ var Formats = map[string][2]string{
 }
 
 // WriteNative writes the lossless archive. Visits and trips are included for other tools;
-// on import they are recomputed from points (ADR-009).
-func WriteNative(w io.Writer, appVersion, user string, points PointIter, places []Place, visits, trips []any) error {
+// on import they are recomputed from points (ADR-009), and the user's corrections reapplied.
+func WriteNative(w io.Writer, appVersion, user string, points PointIter, places []Place, visits, trips []any, fixes Corrections) error {
 	zw := zip.NewWriter(w)
 	m := Manifest{Format: nativeFormat, FormatVersion: nativeVersion, AppVersion: appVersion,
 		ExportedAt: time.Now().UTC().Format(time.RFC3339), User: user, Counts: map[string]int{}}
@@ -70,7 +70,7 @@ func WriteNative(w io.Writer, appVersion, user string, points PointIter, places 
 		m.Counts[strings.TrimSuffix(name, ".ndjson")] = len(rows)
 	}
 	m.Counts["places"] = len(places)
-	for name, v := range map[string]any{"places.json": places, "manifest.json": m} {
+	for name, v := range map[string]any{"places.json": places, "corrections.json": fixes, "manifest.json": m} {
 		f, err := zw.Create(name)
 		if err != nil {
 			return err

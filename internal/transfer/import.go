@@ -31,10 +31,35 @@ type Place struct {
 	Private bool `json:"private,omitempty"`
 }
 
-// Sink receives imported data. Place may be nil when the caller ignores places.
+// Corrections are the changes a user made by hand to detected visits and trips.
+type Corrections struct {
+	Visits []VisitFix `json:"visits"`
+	Trips  []TripFix  `json:"trips"`
+}
+
+// VisitFix refers to its saved place by value: ids differ between servers.
+type VisitFix struct {
+	Start   int64  `json:"start"`
+	Name    string `json:"name,omitempty"`
+	Place   *Place `json:"place,omitempty"`
+	NoPlace bool   `json:"no_place,omitempty"`
+	Hidden  bool   `json:"hidden,omitempty"`
+	MergeTo int64  `json:"merge_to,omitempty"`
+	Note    string `json:"note,omitempty"`
+	EndAt   int64  `json:"end_at,omitempty"` // added by hand
+}
+
+type TripFix struct {
+	Start int64  `json:"start"`
+	Mode  string `json:"mode"`
+}
+
+// Sink receives imported data. Place and Corrections may be nil when the caller ignores them;
+// Corrections is called last, once all places are known.
 type Sink struct {
-	Point func(geo.Point) error
-	Place func(Place) error
+	Point       func(geo.Point) error
+	Place       func(Place) error
+	Corrections func(Corrections) error
 }
 
 var errUnknownJSON = errors.New("unrecognized JSON file (expected a Google Timeline, GeoJSON or GeoTracker export)")
@@ -670,8 +695,13 @@ func importNative(zr *zip.Reader, sink Sink) error {
 	if m.Format != nativeFormat || m.FormatVersion > nativeVersion {
 		return fmt.Errorf("unsupported export (format %q v%d); upgrade GeoTracker to import it", m.Format, m.FormatVersion)
 	}
+	var fixes *Corrections
 	for _, f := range zr.File {
 		switch f.Name {
+		case "corrections.json":
+			if err := readJSONEntry(f, &fixes); err != nil {
+				return err
+			}
 		case "places.json":
 			var places []Place
 			if err := readJSONEntry(f, &places); err != nil {
@@ -703,6 +733,9 @@ func importNative(zr *zip.Reader, sink Sink) error {
 			}
 			rc.Close()
 		}
+	}
+	if fixes != nil && sink.Corrections != nil {
+		return sink.Corrections(*fixes)
 	}
 	return nil
 }

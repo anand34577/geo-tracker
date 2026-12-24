@@ -39,7 +39,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request, u *store.Us
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	switch {
-	case req.Name == "" || len(req.Name) > 80:
+	case req.Name == "" || tooLong(req.Name, 80):
 		fail(w, http.StatusBadRequest, "give the link a name (up to 80 characters)")
 		return
 	case req.Kind != "live" && req.Kind != "range":

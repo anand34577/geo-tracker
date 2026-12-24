@@ -195,7 +195,7 @@ func validateAccount(email, name, password string, requirePassword bool) (string
 	switch {
 	case !ok:
 		return "", "enter a valid email address"
-	case strings.TrimSpace(name) == "" || len(name) > 80:
+	case strings.TrimSpace(name) == "" || tooLong(name, 80):
 		return "", "enter a name (up to 80 characters)"
 	case (requirePassword || password != "") && len(password) < minPassword:
 		return "", fmt.Sprintf("password must be at least %d characters", minPassword)
@@ -257,15 +257,19 @@ func (s *Server) loginAllowed(r *http.Request, email string) bool {
 		s.logins.allow("email:"+email, 50, 15*time.Minute)
 }
 
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var req accountReq
-	if !decode(w, r, &req) {
-		return
-	}
+type loginReq struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Code     string `json:"code"` // authenticator or recovery code, when two-factor sign-in is on
+}
+
+// checkLogin verifies the credentials and answers the request itself when they are not enough
+// (it then returns nil). 428 means the password was right but a (valid) code is needed.
+func (s *Server) checkLogin(w http.ResponseWriter, r *http.Request, req loginReq, via string) *store.User {
 	email, _ := cleanEmail(req.Email)
 	if !s.loginAllowed(r, email) {
 		fail(w, http.StatusTooManyRequests, "too many attempts, try again in 15 minutes")
-		return
+		return nil
 	}
 	u, err := s.db.UserByEmail(r.Context(), email)
 	hash := dummyHash
@@ -273,8 +277,42 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		hash = u.PasswordHash
 	}
 	if !checkPassword(hash, req.Password) || err != nil || u.Disabled {
-		s.audit(r, 0, "login.failed", email)
+		s.audit(r, 0, "login.failed", email+via)
 		fail(w, http.StatusUnauthorized, "wrong email or password")
+		return nil
+	}
+	if !u.TwoFactor {
+		return u
+	}
+	if strings.TrimSpace(req.Code) == "" {
+		fail(w, http.StatusPreconditionRequired, "enter the code from your authenticator app")
+		return nil
+	}
+	secret, err := s.db.TOTPSecret(r.Context(), u.ID)
+	if err != nil {
+		internal(w, r, err)
+		return nil
+	}
+	ok, err := s.secondFactor(r.Context(), u.ID, secret, req.Code)
+	if err != nil {
+		internal(w, r, err)
+		return nil
+	}
+	if !ok {
+		s.audit(r, 0, "login.failed", email+via+" (code)")
+		fail(w, http.StatusPreconditionRequired, "that code isn't right or was already used")
+		return nil
+	}
+	return u
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var req loginReq
+	if !decode(w, r, &req) {
+		return
+	}
+	u := s.checkLogin(w, r, req, "")
+	if u == nil {
 		return
 	}
 	if err := s.startSession(w, r, u); err != nil {
@@ -299,8 +337,8 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request, u *store.User) {
 
 func (s *Server) patchMe(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var req struct {
-		Name  *string         `json:"name"`
-		Email *string         `json:"email"`
+		Name  *string `json:"name"`
+		Email *string `json:"email"`
 		// Password is required to change the email of an account that has one: the email
 		// is where password resets and sign-in linking point, so a stolen session must not move it.
 		Password string          `json:"password"`
