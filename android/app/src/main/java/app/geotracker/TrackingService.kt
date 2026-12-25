@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,6 +22,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
+import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -111,6 +113,7 @@ class TrackingService : Service(), LocationListener {
         request()
         startWatchdog()
         notify(notification())
+        refreshTile(this)
         return START_STICKY
     }
 
@@ -255,8 +258,9 @@ class TrackingService : Service(), LocationListener {
         val text = when {
             s.locationOff -> "Location is turned off. Turn it on to keep recording."
             s.paused != null -> "Paused in ${s.paused}"
-            s.last == null -> "Waiting for GPS…"
-            else -> "±${s.last.acc?.toInt() ?: "?"} m · ${if (s.moving) "moving" else "stationary"} · ${s.accepted} fixes"
+            s.last == null -> "Finding your location…"
+            s.moving -> "You're on the move"
+            else -> "Staying in one place, saving battery"
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, TrackingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
@@ -287,6 +291,7 @@ class TrackingService : Service(), LocationListener {
         }
         scope.cancel()
         state.value = state.value.copy(running = false, locationOff = false)
+        refreshTile(this)
         super.onDestroy()
     }
 
@@ -299,6 +304,9 @@ class TrackingService : Service(), LocationListener {
         /** A fix older than this was queued by the OS and no longer describes where we are. */
         private const val STALE_MS = 5 * 60_000L
         val state = MutableStateFlow(TrackState())
+
+        /** Tells the Quick Settings tile to redraw. */
+        fun refreshTile(ctx: Context) = runCatching { TileService.requestListeningState(ctx, ComponentName(ctx, TrackTile::class.java)) }
 
         /** True when the phone's location switch is on (any provider). */
         fun locationOn(ctx: Context): Boolean =

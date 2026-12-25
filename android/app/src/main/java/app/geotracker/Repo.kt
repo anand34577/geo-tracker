@@ -7,7 +7,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 data class ModeStat(val mode: String, val distance: Double, val ms: Long, val trips: Int)
-data class PlaceStat(val name: String, val lat: Double, val lon: Double, val visits: Int, val ms: Long)
+data class PlaceStat(val name: String?, val lat: Double, val lon: Double, val visits: Int, val ms: Long)
 data class AreaStat(val name: String, val visits: Int, val ms: Long)
 data class DayStat(val day: String, val distance: Double, val movingMs: Long, val visits: Int, val points: Int)
 
@@ -46,6 +46,9 @@ object Repo {
         localDay(from, to)
     }
 
+    /** Today from the phone's own fixes: works offline and is as fresh as the last fix. */
+    suspend fun today(): Day = withContext(Dispatchers.IO) { dayRange(LocalDate.now()).let { (from, to) -> localDay(from, to) } }
+
     private suspend fun localDay(from: Long, to: Long): Day {
         // Start early so a stay that began yesterday is recognised as one.
         val pts = db.points().range(from - 12 * 3_600_000L, to)
@@ -66,8 +69,8 @@ object Repo {
         val edits = db.edits().all().associateBy { it.kind to it.start }
         val v = visits.mapNotNull { v ->
             if (edits["hide" to v.start] != null) return@mapNotNull null
-            val name = edits["visit" to v.start]?.value ?: matchPlace(places, v.lat, v.lon)?.name
-            v.copy(name = name)
+            val place = matchPlace(places, v.lat, v.lon)
+            v.copy(name = edits["visit" to v.start]?.value ?: place?.name, icon = place?.icon)
         }
         val t = trips.map { t -> edits["trip" to t.start]?.let { t.copy(mode = it.value, confidence = 1.0) } ?: t }
         return v to t
@@ -129,7 +132,7 @@ object Repo {
         for (v in visits) {
             val key = v.name ?: "%.3f,%.3f".format(v.lat, v.lon)
             val ms = minOf(v.end, to) - maxOf(v.start, from)
-            val p = top[key] ?: PlaceStat(v.name ?: "Unnamed place", v.lat, v.lon, 0, 0)
+            val p = top[key] ?: PlaceStat(v.name, v.lat, v.lon, 0, 0)
             top[key] = p.copy(visits = p.visits + 1, ms = p.ms + maxOf(ms, 0))
         }
         return Insights(
@@ -146,11 +149,10 @@ object Repo {
 
     private fun dayOf(ts: Long) = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate().toString()
 
-    /** Local days with data in a month, for calendar dots. */
-    suspend fun activeDays(month: LocalDate): Set<LocalDate> = withContext(Dispatchers.IO) {
-        val first = month.withDayOfMonth(1)
-        val (from, _) = dayRange(first)
-        val (_, to) = dayRange(first.plusMonths(1).minusDays(1))
+    /** Days with data in the week from [monday], for the dots under the dates. */
+    suspend fun activeDays(monday: LocalDate): Set<LocalDate> = withContext(Dispatchers.IO) {
+        val from = dayRange(monday).first
+        val to = dayRange(monday.plusDays(6)).second
         // 15-minute buckets, converted here: correct across DST changes and half-hour zones.
         db.points().quarterHours(from, to).map { Instant.ofEpochMilli(it * 900_000L).atZone(zone).toLocalDate() }.toSet()
     }

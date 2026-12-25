@@ -19,6 +19,7 @@ data class Visit(
     val start: Long, val end: Long, val lat: Double, val lon: Double,
     val radius: Double, val points: Int,
     val name: String? = null, val address: String? = null, val city: String? = null, val country: String? = null,
+    val icon: String? = null,
 )
 
 data class Trip(val start: Long, val end: Long, val distance: Double, val mode: String, val confidence: Double)

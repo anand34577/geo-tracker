@@ -71,23 +71,40 @@ object Sync {
             val now = System.currentTimeMillis()
             // "Upload every fix" runs this per fix; mirroring the server's history can wait.
             if (now - App.prefs.pulledTo < 10 * 60_000L) return
-            // Overlap a few hours: other phones may upload late.
-            var from = App.prefs.pulledTo.takeIf { it > 0 }?.minus(6 * 3_600_000L) ?: (Api.firstPoint() ?: now)
-            var span = WEEK
-            while (from < now) {
-                val to = minOf(from + span, now)
-                val (pts, step) = Api.points(from, to)
-                if (step > 1 && span > 3_600_000L) { // the server thinned it: fetch a shorter window instead
-                    span /= 4; continue
+            // Deleted on the server: replace those periods here, since not every point in them may be gone.
+            while (true) {
+                val deleted = Api.deletedPeriods(App.prefs.deletionsSeen)
+                if (deleted.isEmpty()) break
+                for ((id, from, to) in deleted) {
+                    pull(from, to + 1) { a, b, pts -> dao.replaceSynced(a, b, pts) }
+                    App.prefs.deletionsSeen = id
                 }
+            }
+            // Overlap a few hours: other phones may upload late.
+            val from = App.prefs.pulledTo.takeIf { it > 0 }?.minus(6 * 3_600_000L) ?: (Api.firstPoint() ?: now)
+            pull(from, now) { _, to, pts ->
                 dao.insertAll(pts)
                 App.prefs.pulledTo = to
-                from = to
-                span = WEEK
             }
             Repo.refreshPlaces()
         } finally {
             running.unlock()
+        }
+    }
+
+    /** Fetches the server's points in [from, until] in windows and hands each to [store]. */
+    private suspend fun pull(from: Long, until: Long, store: suspend (from: Long, to: Long, pts: List<PointRow>) -> Unit) {
+        var at = from
+        var span = WEEK
+        while (at < until) {
+            val to = minOf(at + span, until)
+            val (pts, step) = Api.points(at, to)
+            if (step > 1 && span > 3_600_000L) { // the server thinned it: fetch a shorter window instead
+                span /= 4; continue
+            }
+            store(at, to, pts)
+            at = to
+            span = WEEK
         }
     }
 

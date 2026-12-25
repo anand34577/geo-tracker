@@ -37,6 +37,24 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Start and stop recording from the Quick Settings panel. -->
+        <service
+            android:name=".TrackTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat"
+            android:label="Record my timeline"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="false">
