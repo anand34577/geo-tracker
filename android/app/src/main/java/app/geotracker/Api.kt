@@ -35,6 +35,22 @@ object Api {
         return if (host.isNullOrEmpty()) null else s
     }
 
+    /** A host cleartext http is acceptable for without an explicit OK: the phone's own networks. */
+    fun isPrivateHost(hostname: String?): Boolean {
+        val host = hostname?.lowercase()?.trim('[', ']') ?: return false
+        if (host.contains(":")) { // IPv6: loopback, link-local, unique-local
+            return host == "::1" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")
+        }
+        // Only a real address counts: 10.example.com is a name anyone can register.
+        val ip = host.split(".").map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }
+        if (ip.size == 4 && null !in ip) {
+            val (a, b) = ip.filterNotNull()
+            return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 172 && b in 16..31) ||
+                (a == 100 && b in 64..127) // carrier-grade NAT range, used by Tailscale
+        }
+        return host == "localhost" || listOf(".local", ".lan", ".home", ".internal").any { host.endsWith(it) }
+    }
+
     private fun friendly(e: IOException): IOException = when (e) {
         is ApiError -> e
         is UnknownHostException -> IOException("Can't find that server. Check the address and your connection.", e)
@@ -113,6 +129,13 @@ object Api {
 
     fun firstPoint(): Long? = JSONObject(call("GET", "/api/v1/stats")).let { if (it.isNull("first")) null else it.getLong("first") }
 
+    /** Periods in which points were deleted on the server since [after]: (id, from, to). Older servers don't tell. */
+    fun deletedPeriods(after: Long): List<Triple<Long, Long, Long>> = try {
+        JSONArray(call("GET", "/api/v1/points/deleted" + q("after" to after))).objects().map { Triple(it.getLong("id"), it.getLong("from"), it.getLong("to")) }
+    } catch (e: ApiError) {
+        if (e.status == 404) emptyList() else throw e
+    }
+
     /** Raw points, all accuracies, unthinned up to 200k. */
     fun points(from: Long, to: Long, user: Long? = null): Pair<List<PointRow>, Int> {
         val o = JSONObject(call("GET", "/api/v1/points" + q("from" to from, "to" to to, "raw" to 1, "max" to 200_000, "user" to user)))
@@ -131,7 +154,7 @@ object Api {
         val visits = o.getJSONArray("visits").objects().map { v ->
             Visit(v.getLong("start"), v.getLong("end"), v.getDouble("lat"), v.getDouble("lon"), v.optDouble("radius", 50.0),
                 v.optInt("points"), v.str("custom_name") ?: v.str("place_name") ?: v.str("name"),
-                v.str("address"), v.str("city"), v.str("country"))
+                v.str("address"), v.str("city"), v.str("country"), v.str("place_icon"))
         }
         val trips = o.getJSONArray("trips").objects().map { t ->
             Trip(t.getLong("start"), t.getLong("end"), t.getDouble("distance"), t.optString("mode", "unknown"), t.optDouble("confidence", 0.0))
@@ -151,7 +174,7 @@ object Api {
             trips = o.optInt("trips"), places = o.optInt("places"), daysTracked = o.optInt("days_tracked"),
             modes = o.optJSONArray("modes").objects().map { ModeStat(it.getString("mode"), it.optDouble("distance"), it.optLong("ms"), it.optInt("trips")) },
             topPlaces = o.optJSONArray("top_places").objects().map {
-                PlaceStat(it.optString("name").ifEmpty { "Unnamed place" }, it.getDouble("lat"), it.getDouble("lon"), it.optInt("visits"), it.optLong("ms"))
+                PlaceStat(it.str("name"), it.getDouble("lat"), it.getDouble("lon"), it.optInt("visits"), it.optLong("ms"))
             },
             countries = areas("countries"), cities = areas("cities"),
             daily = o.optJSONArray("daily").objects().map { DayStat(it.getString("day"), it.optDouble("distance"), it.optLong("moving_ms"), it.optInt("visits"), it.optInt("points")) },
@@ -161,11 +184,12 @@ object Api {
 
     fun places(): List<PlaceRow> = JSONArray(call("GET", "/api/v1/places")).objects().map {
         PlaceRow(remoteId = it.getLong("id"), name = it.getString("name"), lat = it.getDouble("lat"), lon = it.getDouble("lon"),
-            radius = it.optDouble("radius", 75.0), private = it.optBoolean("private"), visits = it.optInt("visits"), totalMs = it.optLong("total_ms"))
+            radius = it.optDouble("radius", 75.0), private = it.optBoolean("private"), visits = it.optInt("visits"), totalMs = it.optLong("total_ms"),
+            icon = it.str("icon") ?: "map-pin")
     }
 
     fun savePlace(p: PlaceRow) {
-        val body = JSONObject().put("name", p.name).put("lat", p.lat).put("lon", p.lon).put("radius", p.radius).put("private", p.private)
+        val body = JSONObject().put("name", p.name).put("lat", p.lat).put("lon", p.lon).put("radius", p.radius).put("private", p.private).put("icon", p.icon)
         if (p.remoteId != null) call("PUT", "/api/v1/places/${p.remoteId}", body) else call("POST", "/api/v1/places", body)
     }
 

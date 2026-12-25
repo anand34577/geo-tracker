@@ -2,7 +2,7 @@
 <resources>
     <style name="Theme.GeoTracker" parent="android:Theme.Material.Light.NoActionBar">
         <!-- Follows the system so a light-theme phone doesn't flash black before the first frame. -->
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">#F6F5F3</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

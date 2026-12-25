@@ -79,7 +79,7 @@ func (s *Server) getPoints(w http.ResponseWriter, r *http.Request, u *store.User
 	bw.WriteString(`{"points":[`)
 	i, n := 0, 0
 	err = s.db.ForEachPoint(r.Context(), v.id, v.from, v.to, maxAcc, func(p geo.Point) error {
-		if v.hidden(p.Lat, p.Lon) {
+		if v.hiddenPoint(p) {
 			return nil
 		}
 		i++
@@ -115,14 +115,26 @@ func (s *Server) deletePoints(w http.ResponseWriter, r *http.Request, u *store.U
 		fail(w, http.StatusBadRequest, "from and to are required")
 		return
 	}
-	n, err := s.db.DeletePoints(r.Context(), u.ID, from, to)
+	n, visits, err := s.db.DeletePoints(r.Context(), u.ID, from, to)
 	if err != nil {
 		internal(w, r, err)
 		return
 	}
 	s.wake(s.wakeTimeline)
-	s.audit(r, u.ID, "points.delete", fmt.Sprintf("%d points", n))
-	writeJSON(w, http.StatusOK, map[string]int64{"deleted": n})
+	s.audit(r, u.ID, "points.delete", fmt.Sprintf("%d points, %d visits", n, visits))
+	writeJSON(w, http.StatusOK, map[string]int64{"deleted": n, "visits": visits})
+}
+
+// deletedPoints lists the periods in which points were deleted after ?after= (an id from an earlier
+// answer), so an app that keeps a copy can fetch those periods again.
+func (s *Server) deletedPoints(w http.ResponseWriter, r *http.Request, u *store.User) {
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	ds, err := s.db.DeletedPeriods(r.Context(), u.ID, after)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ds)
 }
 
 func (s *Server) latestPoint(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -189,7 +201,7 @@ func (s *Server) getTimeline(w http.ResponseWriter, r *http.Request, u *store.Us
 	if !ok {
 		return
 	}
-	visits, trips, err := s.db.Timeline(r.Context(), sv.id, sv.from, sv.to)
+	visits, trips, err := s.timeline(r.Context(), sv)
 	if err != nil {
 		internal(w, r, err)
 		return
@@ -201,12 +213,7 @@ func (s *Server) getTimeline(w http.ResponseWriter, r *http.Request, u *store.Us
 		return
 	}
 	out := make([]visitOut, 0, len(visits))
-	var hiddenAt [][2]int64
 	for _, v := range visits {
-		if sv.hidden(v.Lat, v.Lon) {
-			hiddenAt = append(hiddenAt, [2]int64{v.Start, v.End})
-			continue
-		}
 		if sv.id != u.ID {
 			v.Note = "" // notes are private
 		}
@@ -219,22 +226,7 @@ func (s *Server) getTimeline(w http.ResponseWriter, r *http.Request, u *store.Us
 		}
 		out = append(out, o)
 	}
-	// A trip that starts or ends inside a privacy zone would reveal when the person left or arrived.
-	const slack = 2 * 60_000
-	shown := trips[:0]
-	for _, t := range trips {
-		hide := false
-		for _, h := range hiddenAt {
-			if (t.Start >= h[0]-slack && t.Start <= h[1]+slack) || (t.End >= h[0]-slack && t.End <= h[1]+slack) {
-				hide = true
-				break
-			}
-		}
-		if !hide {
-			shown = append(shown, t)
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"visits": out, "trips": shown})
+	writeJSON(w, http.StatusOK, map[string]any{"visits": out, "trips": trips})
 }
 
 func (s *Server) rebuildTimeline(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -725,6 +717,11 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, me *store.Us
 		fail(w, http.StatusBadRequest, msg)
 		return
 	}
+	// Your own go through your profile, which asks for the current password.
+	if target.ID == me.ID && (req.Password != "" || email != me.Email) {
+		fail(w, http.StatusConflict, "change your own email and password in Settings")
+		return
+	}
 	target.Email = email
 	if err := s.db.UpdateUser(r.Context(), target); errors.Is(err, store.ErrExists) {
 		fail(w, http.StatusConflict, "that email is already in use")
@@ -1005,7 +1002,8 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request, _ *store.User) {
 		"last_backup": last,
 		"backups":     len(backups),
 		// A proxy sits in front but is not in GT_TRUSTED_PROXIES: everyone shares one login limit.
-		"proxy_untrusted": r.Header.Get("X-Forwarded-For") != "" && !s.fromTrustedProxy(r),
+		"secrets_unreadable": s.db.Unreadable,
+		"proxy_untrusted":    r.Header.Get("X-Forwarded-For") != "" && !s.fromTrustedProxy(r),
 		// Whether webhooks, notification services and Immich may reach loopback/LAN
 		// addresses (GT_BLOCK_PRIVATE_TARGETS). The admin UI warns when it should be on.
 		"outbound_private_blocked": notify.BlockPrivate.Load(),
@@ -1036,12 +1034,13 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, u *store.U
 	writeJSON(w, http.StatusCreated, map[string]string{"name": name})
 }
 
-func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request, _ *store.User) {
+func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request, u *store.User) {
 	p, ok := s.db.BackupPath(r.PathValue("name"))
 	if !ok {
 		fail(w, http.StatusNotFound, "backup not found")
 		return
 	}
+	s.audit(r, u.ID, "backup.download", filepath.Base(p)) // it holds everyone's location history
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(p)+`"`)
 	http.ServeFile(w, r, p)
 }

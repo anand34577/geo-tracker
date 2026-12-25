@@ -5,7 +5,7 @@ import { BarChart3, CalendarDays, ChevronsUpDown, Keyboard, LogOut, Map as MapIc
 import { useTranslation } from "react-i18next";
 import { api, queryClient, useConfig, useMe, useUser } from "./lib/api";
 import { useLiveUpdates } from "./lib/live";
-import { useApplyPrefs } from "./lib/prefs";
+import { useApplyPrefs, useReportTimezone } from "./lib/prefs";
 import { useGroups } from "./lib/data";
 import { cn, EmptyState, ErrorState, Spinner } from "./components/ui";
 import { Popover } from "./components/controls";
@@ -83,6 +83,7 @@ function Protected() {
 function Authed() {
   const user = useUser();
   useApplyPrefs(user.prefs);
+  useReportTimezone(user);
   useLiveUpdates();
   useConfig(); // fetch map config alongside the page, not after the lazy map chunk loads
   return <Outlet />;
@@ -195,7 +196,7 @@ function Sidebar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts:
       "group relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150",
       isActive ? "bg-side-active text-side-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.04)]" : "text-side-muted hover:bg-side-hover hover:text-side-fg",
     );
-  const indicator = (active: boolean) => <span className={cn("absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-primary transition-opacity", active ? "opacity-100" : "opacity-0")} aria-hidden />;
+  const indicator = (active: boolean) => <span className={cn("absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-side-accent transition-opacity", active ? "opacity-100" : "opacity-0")} aria-hidden />;
 
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-side-border bg-side text-side-fg md:flex">
@@ -211,13 +212,13 @@ function Sidebar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts:
       <nav aria-label={t("nav.main")} className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pt-3">
         {navGroups.map((g) => (
           <div key={g.label} className="flex flex-col gap-0.5">
-            <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-side-muted/70 uppercase">{t(g.label)}</p>
+            <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-side-muted uppercase">{t(g.label)}</p>
             {g.items.map((n) => (
               <NavLink key={n.to} to={n.to} end={n.end} className={item}>
                 {({ isActive }) => (
                   <>
                     {indicator(isActive)}
-                    <n.icon className={cn("size-[18px] transition-colors", isActive && "text-primary")} aria-hidden />
+                    <n.icon className={cn("size-[18px] transition-colors", isActive && "text-side-accent")} aria-hidden />
                     <span className="flex-1">{t(n.key)}</span>
                     {n.to === "/family" && <InviteBadge />}
                   </>
@@ -239,6 +240,7 @@ function Sidebar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts:
         <button
           ref={accountBtn}
           onClick={() => setMenu(!menu)}
+          aria-haspopup="menu"
           aria-expanded={menu}
           aria-label={t("nav.account")}
           className="mt-2 flex items-center gap-3 rounded-xl border border-side-border p-2 text-left hover:bg-side-hover"
@@ -252,12 +254,12 @@ function Sidebar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts:
           </span>
           <ChevronsUpDown className="size-4 text-side-muted" aria-hidden />
         </button>
-        <Popover anchor={accountBtn} open={menu} onClose={() => setMenu(false)} className="w-56 p-1.5">
-          <button onClick={() => { setMenu(false); onShortcuts(); }} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-fg">
+        <Popover menu={t("nav.account")} anchor={accountBtn} open={menu} onClose={() => setMenu(false)} className="w-56 p-1.5">
+          <button role="menuitem" onClick={() => { setMenu(false); onShortcuts(); }} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-fg">
             <Keyboard className="size-4" aria-hidden />
             {t("shortcuts.title")}
           </button>
-          <button onClick={signOut} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-fg">
+          <button role="menuitem" onClick={signOut} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-fg">
             <LogOut className="size-4" aria-hidden />
             {t("nav.signOut")}
           </button>

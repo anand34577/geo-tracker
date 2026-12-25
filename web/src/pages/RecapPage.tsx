@@ -177,11 +177,11 @@ function HeroStat({ icon: Icon, label, value, now, before }: { icon: LucideIcon;
   const { t } = useTranslation();
   const pct = before ? Math.round(((now - before) / before) * 100) : null;
   return (
-    <div className="rounded-2xl bg-white/12 p-3.5 backdrop-blur-sm">
-      <dt className="flex items-center gap-1.5 text-xs font-medium opacity-80"><Icon className="size-3.5" aria-hidden />{label}</dt>
+    <div className="rounded-2xl bg-black/10 p-3.5 backdrop-blur-sm">
+      <dt className="flex items-center gap-1.5 text-xs font-medium"><Icon className="size-3.5" aria-hidden />{label}</dt>
       <dd className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</dd>
       {pct != null && pct !== 0 && (
-        <dd className="mt-0.5 flex items-center gap-0.5 text-xs font-medium opacity-90" title={t("recap.vsLast")}>
+        <dd className="mt-0.5 flex items-center gap-0.5 text-xs font-medium" title={t("recap.vsLast")}>
           {pct > 0 ? <ArrowUpRight className="size-3.5" aria-hidden /> : <ArrowDownRight className="size-3.5" aria-hidden />}
           {t("recap.change", { pct: Math.abs(pct) })}
         </dd>

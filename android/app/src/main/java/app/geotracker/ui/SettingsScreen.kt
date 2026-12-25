@@ -6,64 +6,145 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.geotracker.Api
 import app.geotracker.ApiError
 import app.geotracker.App
 import app.geotracker.Export
+import app.geotracker.Person
+import app.geotracker.Quality
 import app.geotracker.Share
 import app.geotracker.Sync
 import app.geotracker.TrackingService
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.maplibre.android.offline.OfflineRegion
 
+/** Everyday choices first; numbers that need explaining sit behind "Advanced". */
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(connecting: Boolean, setConnecting: (Boolean) -> Unit) {
     val prefs = App.prefs
-    val version by prefs.version.collectAsState()
-    version.let { } // recompose on any settings change
+    var share by remember { mutableStateOf(false) }
     // imePadding: with edge-to-edge the keyboard no longer resizes the window by itself.
-    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(screenPadding)) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 8.dp))
-        if (prefs.connected) Account() else Connect()
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(screenPadding).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScreenTitle("Settings")
+        when {
+            prefs.connected -> Account()
+            connecting -> Connect { setConnecting(false) }
+            else -> Section {
+                Link(Icons.Rounded.CloudSync, "Connect your server", "Back up, see named places and share with family. Everything also works without one.") { setConnecting(true) }
+            }
+        }
         Recording()
         if (prefs.connected) SyncSection()
-        if (prefs.connected) Sharing()
+        if (prefs.connected) Section("Sharing") { Link(Icons.Rounded.Share, "Share your location", "Send a private link that expires, or stop one.") { share = true } }
         MapSection()
         Data()
         val ctx = LocalContext.current
         val versionName = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
-        Text("GeoTracker for Android · $versionName", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+        Text("GeoTracker for Android · $versionName", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 24.dp))
     }
+    if (share) ShareSheet { share = false }
 }
 
 @Composable
-private fun Connect() {
+private fun Connect(close: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -75,7 +156,7 @@ private fun Connect() {
     var error by remember { mutableStateOf<String?>(null) }
     val normalized = Api.normalizeServer(server)
     val host = normalized?.let { Uri.parse(it).host?.lowercase() }
-    val insecureHost = normalized != null && normalized.startsWith("http://") && !isPrivateHost(normalized)
+    val insecureHost = normalized != null && normalized.startsWith("http://") && !Api.isPrivateHost(host)
     // Plain http to a public server needs an explicit once-per-host OK: the token, the password
     // and every location fix would otherwise cross the network unencrypted, warning or not.
     val allowed = host == null || !insecureHost || App.prefs.insecureHosts.contains(host)
@@ -106,9 +187,11 @@ private fun Connect() {
         }
     }
 
-    Section("Server") {
+    var reveal by remember { mutableStateOf(false) }
+    BackHandler(onBack = close)
+    Section("Connect your server", Modifier.entrance()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Works fully on this phone. Connect your GeoTracker server to back up, see imports and named places, and share with family.",
+            Text("Sign in with the address and account you use for GeoTracker in the browser.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Kept exactly as typed: no per-keystroke editing, so the cursor and the "//" are never touched.
             OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, singleLine = true,
@@ -134,7 +217,8 @@ private fun Connect() {
                 keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
                 shape = RoundedCornerShape(14.dp))
             OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = { IconButton({ reveal = !reveal }) { Icon(if (reveal) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (reveal) "Hide password" else "Show password") } },
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (ready) signIn() }),
                 shape = RoundedCornerShape(14.dp))
@@ -145,23 +229,12 @@ private fun Connect() {
                     keyboardActions = KeyboardActions(onDone = { if (ready) signIn() }),
                     shape = RoundedCornerShape(14.dp))
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Button({ signIn() }, Modifier.fillMaxWidth(), enabled = ready) {
-                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Sign in")
+            error?.let { Note(it, error = true) }
+            Button({ signIn() }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = ready, shape = RoundedCornerShape(18.dp)) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Sign in")
             }
+            TextButton(close, Modifier.align(Alignment.CenterHorizontally)) { Text("Not now") }
         }
-    }
-}
-
-/** A host cleartext http is acceptable for without an explicit OK: the device's own networks. */
-private fun isPrivateHost(url: String): Boolean {
-    val host = Uri.parse(url).host?.lowercase() ?: return false
-    return if (host.contains(":")) { // IPv6: loopback, link-local, unique-local
-        host == "::1" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")
-    } else {
-        host == "localhost" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home") || host.endsWith(".internal") ||
-            host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("127.") || host.startsWith("169.254.") ||
-            Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(host) || host.startsWith("100.")
     }
 }
 
@@ -171,16 +244,16 @@ private fun Account() {
     val scope = rememberCoroutineScope()
     val prefs = App.prefs
     var confirm by remember { mutableStateOf(false) }
-    Section("Server") {
+    Section("Your server") {
         ListItem(
-            headlineContent = { Text(prefs.userName.ifEmpty { "Signed in" }) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            headlineContent = { Text(prefs.userName.ifEmpty { "Signed in" }, style = MaterialTheme.typography.titleMedium) },
             supportingContent = { Text(prefs.server) },
-            leadingContent = { Icon(Icons.Rounded.AccountCircle, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary) },
+            leadingContent = { IconBadge(Icons.Rounded.Person, 44) },
         )
         Row2("Last upload", Fmt.ago(prefs.lastSync))
-        if (prefs.syncError.isNotEmpty()) Text(prefs.syncError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (prefs.syncError.isNotEmpty()) Note(prefs.syncError, Modifier.padding(horizontal = 16.dp), error = true)
+        FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton({ Sync.now(ctx) }) { Icon(Icons.Rounded.Sync, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Sync now") }
             OutlinedButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(prefs.server))) }) { Text("Open web") }
             TextButton({ confirm = true }) { Text("Sign out") }
@@ -214,14 +287,44 @@ private fun Recording() {
     val ctx = LocalContext.current
     val prefs = App.prefs
     fun changed() = TrackingService.restartIfRunning(ctx)
-    Section("Recording", Modifier.padding(top = 12.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SliderSetting("Fix every", prefs.interval, 1..120, 1, { "$it s" }) { prefs.interval = it; changed() }
-            SliderSetting("Minimum movement", prefs.minDistance, 0..200, 5, { if (it == 0) "off" else "$it m" }) { prefs.minDistance = it; changed() }
-            SliderSetting("Accuracy limit", prefs.maxAccuracy, 10..200, 5, { "±$it m" }) { prefs.maxAccuracy = it; changed() }
-            Toggle("Save battery when still", "Slows down while you stay in one spot, speeds up as soon as you move.", prefs.adaptive) { prefs.adaptive = it; changed() }
-            if (prefs.adaptive) SliderSetting("Fix every, when still", prefs.stillInterval, 30..600, 10, { "$it s" }) { prefs.stillInterval = it; changed() }
+    val quality = Quality.of(prefs.interval, prefs.minDistance, prefs.maxAccuracy, prefs.adaptive, prefs.stillInterval)
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    Section("Recording") {
+        Column(Modifier.selectableGroup()) {
+            listOf(
+                Triple(Quality.Detailed, "Detailed", "Every turn, for walks and rides. Uses the most battery."),
+                Triple(Quality.Balanced, "Balanced", "A good track for everyday life."),
+                Triple(Quality.Saver, "Battery saver", "Fewer points. Places are still recognised."),
+            ).forEach { (q, title, body) ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(quality == q, role = Role.RadioButton) {
+                        prefs.interval = q.interval; prefs.minDistance = q.minDistance; prefs.maxAccuracy = q.maxAccuracy; prefs.stillInterval = q.stillInterval; prefs.adaptive = true
+                        changed()
+                    }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.bodyLarge)
+                        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    RadioButton(quality == q, null)
+                }
+            }
         }
+        val turn by animateFloatAsState(if (advanced) 180f else 0f, settle(), label = "chevron")
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (advanced) "Hide" else "Show", role = Role.Button) { advanced = !advanced }.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Advanced" + if (quality == null) " · your own settings are in use" else "", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.rotate(turn), tint = MaterialTheme.colorScheme.primary)
+        }
+        AnimatedVisibility(advanced, enter = expandVertically(settle()) + fadeIn(), exit = shrinkVertically(settle()) + fadeOut()) { Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SliderSetting("Record every", prefs.interval, 1..120, 1, { "$it s" }) { prefs.interval = it; changed() }
+            SliderSetting("Skip moves shorter than", prefs.minDistance, 0..200, 5, { if (it == 0) "off" else "$it m" }) { prefs.minDistance = it; changed() }
+            SliderSetting("Ignore locations vaguer than", prefs.maxAccuracy, 10..200, 5, { "$it m" }) { prefs.maxAccuracy = it; changed() }
+            Toggle("Slow down in one place", "Saves battery while you stay put and speeds up as soon as you move.", prefs.adaptive) { prefs.adaptive = it; changed() }
+            if (prefs.adaptive) SliderSetting("Then record every", prefs.stillInterval, 30..600, 10, { "$it s" }) { prefs.stillInterval = it; changed() }
+        } }
         val pm = ctx.getSystemService(PowerManager::class.java)
         var exempt by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
         val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -243,55 +346,11 @@ private fun Recording() {
 private fun SyncSection() {
     val ctx = LocalContext.current
     val prefs = App.prefs
-    Section("Upload", Modifier.padding(top = 12.dp)) {
+    Section("Upload") {
         Column(Modifier.padding(16.dp)) {
-            Text("Send to the server", style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(8.dp))
             Choice(listOf(0 to "Instantly", 15 to "15 min", 60 to "Hourly", 360 to "6 h"), prefs.syncEvery) { prefs.syncEvery = it; Sync.schedule(ctx) }
             Spacer(Modifier.height(8.dp))
-            Toggle("Only on Wi-Fi", "Queued fixes wait for Wi-Fi; nothing is lost.", prefs.wifiOnly) { prefs.wifiOnly = it; Sync.schedule(ctx) }
-        }
-    }
-}
-
-@Composable
-private fun Sharing() {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var shares by remember { mutableStateOf<List<Share>>(emptyList()) }
-    var hours by remember { mutableIntStateOf(1) }
-    var approx by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) { shares = withContext(Dispatchers.IO) { runCatching { Api.shares() }.getOrDefault(emptyList()) } }
-
-    Section("Share your location", Modifier.padding(top = 12.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("A private link that shows where you are, until it expires.", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Choice(listOf(1 to "1 hour", 8 to "8 hours", 24 to "1 day", 168 to "1 week"), hours) { hours = it }
-            Toggle("Approximate", "About 1 km; no exact address.", approx) { approx = it }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button({
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { Api.createShare("Live location", hours, approx) } }
-                        .onSuccess { url ->
-                            reload++
-                            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), "Share link"))
-                        }.onFailure { error = it.message }
-                }
-            }, Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Create link") }
-        }
-        shares.filter { it.expiresAt > System.currentTimeMillis() }.forEach { s ->
-            ListItem(
-                headlineContent = { Text(s.name) },
-                supportingContent = { Text("${s.kind} · ${s.precision} · ${s.views} views · until ${Fmt.dateTime(s.expiresAt)}") },
-                trailingContent = {
-                    IconButton({ scope.launch { withContext(Dispatchers.IO) { runCatching { Api.deleteShare(s.id) } }; reload++ } }) {
-                        Icon(Icons.Rounded.LinkOff, "Revoke link")
-                    }
-                },
-            )
+            Toggle("Only on Wi-Fi", "Until then they wait on this phone. Nothing is lost.", prefs.wifiOnly) { prefs.wifiOnly = it; Sync.schedule(ctx) }
         }
     }
 }
@@ -301,31 +360,37 @@ private fun MapSection() {
     val ctx = LocalContext.current
     val prefs = App.prefs
     var regions by remember { mutableStateOf<List<Region>>(emptyList()) }
+    var delete by remember { mutableStateOf<Region?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(reload) { Offline.list(ctx) { regions = it } }
-    Section("Appearance & maps", Modifier.padding(top = 12.dp)) {
+    Section("Look and units") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Theme", style = MaterialTheme.typography.bodyLarge)
             Choice(listOf("auto" to "System", "light" to "Light", "dark" to "Dark"), prefs.theme) { prefs.theme = it }
             Text("Units", style = MaterialTheme.typography.bodyLarge)
             Choice(listOf("metric" to "Kilometers", "imperial" to "Miles"), prefs.units) { prefs.units = it }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text("Offline areas", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
-        Text("Save an area from the map's download button. Places you've looked at are also kept automatically.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+    }
+    Section("Offline maps") {
+        Text("Save an area with the download button on the map. Areas you've looked at are also kept for a while.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         regions.forEach { r ->
             ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 headlineContent = { Text(r.name) },
                 supportingContent = { Text(if (r.styleDark) "Dark map" else "Light map") },
                 leadingContent = { Icon(Icons.Rounded.Map, null) },
-                trailingContent = { IconButton({ r.region.delete(object : org.maplibre.android.offline.OfflineRegion.OfflineRegionDeleteCallback {
-                    override fun onDelete() { reload++ }
-                    override fun onError(error: String) {}
-                }) }) { Icon(Icons.Rounded.Delete, "Delete area") } },
+                trailingContent = { IconButton({ delete = r }) { Icon(Icons.Rounded.Delete, "Delete ${r.name}") } },
             )
         }
-        if (regions.isEmpty()) Spacer(Modifier.height(12.dp))
+    }
+    delete?.let { r ->
+        Confirm("Delete \"${r.name}\"?", "You can download it again whenever you're online.", "Delete area", { delete = null }) {
+            r.region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
+                override fun onDelete() { reload++ }
+                override fun onError(error: String) { Toast.makeText(ctx, "Couldn't delete the area", Toast.LENGTH_SHORT).show() }
+            })
+        }
     }
 }
 
@@ -343,15 +408,15 @@ private fun Data() {
         scope.launch {
             message = runCatching {
                 withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { Export.write(format, it) } }
-            }.fold({ "Exported %,d points".format(it) }, { "Export failed: ${it.message}" })
+            }.fold({ "Saved %,d locations".format(it) }, { "Export failed: ${it.message}" })
         }
     }
-    Section("Your data", Modifier.padding(top = 12.dp)) {
-        Row2("Points on this phone", "%,d".format(count))
+    Section("Your data") {
+        Row2("Locations on this phone", "%,d".format(count))
         if (App.prefs.connected) Row2("Waiting to upload", "%,d".format(queued))
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Export", style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Save a copy as a file", style = MaterialTheme.typography.bodyLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("gpx" to "GPX", "geojson" to "GeoJSON", "csv" to "CSV").forEach { (f, label) ->
                     OutlinedButton({ format = f; export.launch("geotracker-${java.time.LocalDate.now()}.$f") }) { Text(label) }
                 }
@@ -364,9 +429,9 @@ private fun Data() {
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("Delete all points on this phone?") },
+        title = { Text("Delete everything recorded on this phone?") },
         text = {
-            Text(if (queued > 0 && App.prefs.connected) "%,d points have not been uploaded yet and will be lost for good.".format(queued)
+            Text(if (queued > 0 && App.prefs.connected) "%,d locations have not been uploaded yet and will be lost for good.".format(queued)
             else if (App.prefs.connected) "Your server keeps its copy and it is downloaded again on the next sync."
             else "This can't be undone.")
         },
@@ -374,7 +439,7 @@ private fun Data() {
             TextButton({
                 confirm = false
                 scope.launch { withContext(Dispatchers.IO) { App.db.points().delete(0, Long.MAX_VALUE); App.prefs.pulledTo = 0 } }
-            }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete everything") }
         },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
     )
@@ -395,6 +460,7 @@ private fun SliderSetting(title: String, current: Int, range: IntRange, step: In
     Slider(
         value.toFloat(), { dragging = it },
         valueRange = range.first.toFloat()..range.last.toFloat(),
+        modifier = Modifier.semantics { contentDescription = title; stateDescription = show(value) },
         onValueChangeFinished = {
             dragging?.let { set(snap(it, range, step)) }
             dragging = null
@@ -407,21 +473,12 @@ private fun snap(v: Float, range: IntRange, step: Int): Int {
     return (range.first + n * step).coerceIn(range.first, range.last)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> Choice(options: List<Pair<T, String>>, selected: T, pick: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, (v, label) ->
-            SegmentedButton(selected == v, { pick(v) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label, maxLines = 1) }
-        }
-    }
-}
-
 @Composable
 private fun Link(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(title) }, supportingContent = { Text(body) },
-        leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.secondary) },
-        modifier = Modifier.clickable(onClick = onClick),
+        leadingContent = { IconBadge(icon, 40) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
     )
 }

@@ -16,3 +16,6 @@ web/dist/
 .DS_Store
 
 web/tsconfig.tsbuildinfo
+
+# local review notes
+/AUDIT_REPORT*.md

@@ -25,13 +25,22 @@ import { Button, cn } from "./ui";
 
 // ── Popover: portal-positioned panel anchored to a trigger ───
 
-export function Popover({ anchor, open, onClose, children, className, align = "start" }: {
+const menuItems = "a[href], button:not(:disabled)";
+const tabStops = "a[href], button:not(:disabled):not([tabindex='-1']), input:not(:disabled), [tabindex='0']";
+
+/**
+ * Focus moves into the panel when it opens and back to the trigger when it closes. `menu` makes it a
+ * menu (arrow keys, items have role="menuitem"); `keepFocus` leaves focus on the trigger (Select).
+ */
+export function Popover({ anchor, open, onClose, children, className, align = "start", menu, keepFocus }: {
   anchor: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   children: ReactNode;
   className?: string;
   align?: "start" | "end";
+  menu?: string; // the menu's name for screen readers
+  keepFocus?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; maxH: number } | null>(null);
@@ -83,13 +92,46 @@ export function Popover({ anchor, open, onClose, children, className, align = "s
     };
   }, [open, onClose, anchor]);
 
+  const shown = open && pos !== null;
+  useLayoutEffect(() => {
+    const p = panel.current, a = anchor.current;
+    if (!shown || !p || keepFocus) return;
+    (p.querySelector<HTMLElement>(menu ? menuItems : "[data-day][tabindex='0']:not(:disabled)") ?? p).focus({ preventScroll: true });
+    return () => {
+      const now = document.activeElement;
+      if (!now || now === document.body || p.contains(now)) a?.focus({ preventScroll: true });
+    };
+  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onPanelKey = (e: KeyboardEvent) => {
+    if (keepFocus || !panel.current) return;
+    if (menu && e.key === "Tab") { // leaves the menu, on to what follows its button
+      anchor.current?.focus();
+      return onClose();
+    }
+    const stops = [...panel.current.querySelectorAll<HTMLElement>(menu ? menuItems : tabStops)];
+    const i = stops.indexOf(document.activeElement as HTMLElement);
+    let next: number | undefined;
+    if (menu) next = { ArrowDown: (i + 1) % stops.length, ArrowUp: (i <= 0 ? stops.length : i) - 1, Home: 0, End: stops.length - 1 }[e.key];
+    // The panel sits at the end of the page: stay inside instead of falling off it.
+    else if (e.key === "Tab" && !e.shiftKey && i === stops.length - 1) next = 0;
+    else if (e.key === "Tab" && e.shiftKey && i <= 0) next = stops.length - 1;
+    if (next === undefined) return;
+    e.preventDefault();
+    stops[next]?.focus();
+  };
+
   if (!open) return null;
   // Inside a modal <dialog> the panel must live in the dialog (top layer), not <body>.
   const host = anchor.current?.closest("dialog") ?? document.body;
   return createPortal(
     <div
       ref={panel}
-      className={cn("fixed z-[450] overflow-auto rounded-xl border border-border bg-surface text-fg shadow-pop", pos && "gt-pop", className)}
+      tabIndex={-1}
+      role={menu ? "menu" : undefined}
+      aria-label={menu}
+      onKeyDown={onPanelKey}
+      className={cn("fixed z-[450] outline-none overflow-auto rounded-xl border border-border bg-surface text-fg shadow-pop", pos && "gt-pop", className)}
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, maxHeight: pos?.maxH, visibility: pos ? "visible" : "hidden" }}
     >
       {children}
@@ -165,7 +207,7 @@ export function Select<T extends string>({ value, onChange, options, id, label, 
         <span className={cn("min-w-0 flex-1 truncate", !current && "text-subtle")}>{current?.label ?? placeholder}</span>
         <ChevronDown className={cn("size-4 shrink-0 text-subtle transition-transform", open && "rotate-180")} aria-hidden />
       </button>
-      <Popover anchor={btn} open={open} onClose={() => setOpen(false)} className="p-1" >
+      <Popover anchor={btn} open={open} onClose={() => setOpen(false)} className="p-1" keepFocus>
         <ul id={listId} role="listbox" aria-label={label} style={{ minWidth: btn.current?.offsetWidth }}>
           {options.map((o, i) => (
             <li

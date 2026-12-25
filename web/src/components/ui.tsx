@@ -53,15 +53,19 @@ type ButtonProps = ComponentProps<"button"> & {
   icon?: LucideIcon;
 };
 
+/** Looks for things that act like buttons but are links: a <button> inside an <a> is announced twice. */
+export const buttonClass = (variant: keyof typeof variants = "secondary", size: keyof typeof sizes = "md", className?: string) =>
+  cn(
+    "inline-flex shrink-0 items-center rounded-lg font-medium whitespace-nowrap transition-[background-color,box-shadow,transform,border-color] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50",
+    variants[variant],
+    sizes[size],
+    className,
+  );
+
 export function Button({ variant = "secondary", size = "md", loading, icon: Icon, className, children, disabled, ...rest }: ButtonProps) {
   return (
     <button
-      className={cn(
-        "inline-flex shrink-0 items-center rounded-lg font-medium whitespace-nowrap transition-[background-color,box-shadow,transform,border-color] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50",
-        variants[variant],
-        sizes[size],
-        className,
-      )}
+      className={buttonClass(variant, size, className)}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}
@@ -74,6 +78,13 @@ export function Button({ variant = "secondary", size = "md", loading, icon: Icon
 
 // ── Form fields (persistent labels, never placeholder-only) ──
 
+/** Lets the input inside a Field announce its hint and error without every caller passing them on. */
+const FieldContext = createContext<{ describedBy?: string; invalid?: boolean }>({});
+function useFieldProps() {
+  const f = useContext(FieldContext);
+  return { "aria-describedby": f.describedBy, "aria-invalid": f.invalid || undefined };
+}
+
 export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string; children: (id: string, describedBy?: string) => ReactNode }) {
   const id = useId();
   const hintId = hint || error ? id + "-hint" : undefined;
@@ -82,9 +93,9 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      {children(id, hintId)}
+      <FieldContext value={{ describedBy: hintId, invalid: !!error }}>{children(id, hintId)}</FieldContext>
       {(error || hint) && (
-        <p id={hintId} className={cn("text-xs", error ? "text-danger" : "text-subtle")}>
+        <p id={hintId} role={error ? "alert" : undefined} className={cn("text-xs", error ? "text-danger" : "text-subtle")}>
           {error || hint}
         </p>
       )}
@@ -97,16 +108,17 @@ const control =
 
 export function Input({ className, type, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   const [shown, setShown] = useState(false);
+  const field = useFieldProps();
   // Addresses are typed, not written: phone keyboards must not autocorrect, capitalise or "smart-punctuate"
   // the "//" in https://. type=url also makes some browsers validate/normalise the value, so use a text
   // input with the URL keyboard instead.
   if (type === "url")
-    return <input type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" className={cn(control, className)} {...rest} />;
-  if (type !== "password") return <input type={type} className={cn(control, className)} {...rest} />;
+    return <input type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" className={cn(control, className)} {...field} {...rest} />;
+  if (type !== "password") return <input type={type} className={cn(control, className)} {...field} {...rest} />;
   // Secrets get a reveal toggle: typos in a password or API token are otherwise invisible.
   return (
     <div className="relative">
-      <input type={shown ? "text" : "password"} className={cn(control, "pr-10", className)} {...rest} />
+      <input type={shown ? "text" : "password"} className={cn(control, "pr-10", className)} {...field} {...rest} />
       <button
         type="button"
         onClick={() => setShown(!shown)}
@@ -122,7 +134,7 @@ export function Input({ className, type, ...rest }: InputHTMLAttributes<HTMLInpu
 }
 
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn(control, "h-auto resize-y py-2", className)} {...rest} />;
+  return <textarea className={cn(control, "h-auto resize-y py-2", className)} {...useFieldProps()} {...rest} />;
 }
 
 /** Segmented control for 2–4 mutually exclusive options. */
@@ -238,6 +250,7 @@ export function ErrorState({ error, retry }: { error: unknown; retry?: () => voi
 export function Notice({ tone = "info", children }: { tone?: "info" | "warning" | "danger"; children: ReactNode }) {
   return (
     <div
+      role={tone === "danger" ? "alert" : undefined}
       className={cn(
         "rounded-lg border px-4 py-3 text-sm",
         tone === "info" && "border-primary/30 bg-primary-subtle",
@@ -246,6 +259,17 @@ export function Notice({ tone = "info", children }: { tone?: "info" | "warning" 
       )}
     >
       {children}
+    </div>
+  );
+}
+
+/** The route could not be loaded: without this the map just looks like a day without data. */
+export function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div role="alert" className="m-3 flex items-center justify-between gap-3 rounded-lg border border-danger/40 bg-danger-subtle px-3 py-2 text-sm">
+      {t("map.routeFailed")}
+      <Button size="sm" onClick={onRetry}>{t("common.retry")}</Button>
     </div>
   );
 }

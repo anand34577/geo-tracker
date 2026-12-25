@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, KeyRound, Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, queryClient, useMe, type AuthMethods, type User } from "../lib/api";
-import { Button, Field, Input, Notice, Spinner } from "../components/ui";
+import { Button, Field, Input, Notice, Spinner, buttonClass } from "../components/ui";
 import { Logo } from "../components/Logo";
 
 function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
@@ -72,7 +72,7 @@ function BrandPanel() {
         <ul className="mt-8 space-y-3 text-sm">
           {features.map((f) => (
             <li key={f} className="flex items-center gap-3">
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/15 text-primary"><Check className="size-3.5" aria-hidden /></span>
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-side-accent/15 text-side-accent"><Check className="size-3.5" aria-hidden /></span>
               {f}
             </li>
           ))}
@@ -144,10 +144,9 @@ export function Login() {
     <AuthLayout title={t("auth.welcomeBack")} subtitle={t("auth.signInSubtitle")}>
       {methods.data?.oidc && (
         <>
-          <a href={`/api/v1/auth/oidc/login?next=${encodeURIComponent(next)}`} className="block">
-            <Button variant="primary" icon={KeyRound} className="w-full justify-center" tabIndex={-1}>
-              {methods.data.oidc_label || t("auth.sso")}
-            </Button>
+          <a href={`/api/v1/auth/oidc/login?next=${encodeURIComponent(next)}`} className={buttonClass("primary", "md", "w-full justify-center")}>
+            <KeyRound className="size-4" aria-hidden />
+            {methods.data.oidc_label || t("auth.sso")}
           </a>
           <div className="my-5 flex items-center gap-3 text-xs text-subtle" aria-hidden>
             <span className="h-px flex-1 bg-border" />
@@ -201,7 +200,7 @@ export function Setup() {
         <Button variant="primary" type="submit" loading={busy} className="mt-2 justify-center">
           {t("setup.create")}
         </Button>
-        <p className="text-center text-xs text-subtle">{t("setup.adminNote")}</p>
+        <p className="text-center text-xs text-subtle">{t("setup.adminNote")} {t("setup.namesNote")}</p>
       </form>
     </AuthLayout>
   );

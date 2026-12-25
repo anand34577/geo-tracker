@@ -64,6 +64,14 @@ type Sink struct {
 
 var errUnknownJSON = errors.New("unrecognized JSON file (expected a Google Timeline, GeoJSON or GeoTracker export)")
 
+// IsUnreadable reports whether err means the file's contents are not what its name promises
+// (a photo named .zip, an empty .json), whose own messages say little to most people.
+func IsUnreadable(err error) bool {
+	var js *json.SyntaxError
+	var xs *xml.SyntaxError
+	return errors.As(err, &js) || errors.As(err, &xs) || errors.Is(err, zip.ErrFormat) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
 // Import reads the file at p; name (the original filename) selects the parser.
 // It returns a short format label for the import report.
 func Import(p, name string, sink Sink) (string, error) {

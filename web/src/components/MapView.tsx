@@ -184,7 +184,7 @@ function personElement(p: MapPerson, onClick: () => void): HTMLElement {
   el.type = "button";
   el.setAttribute("aria-label", p.name);
   el.title = p.name;
-  el.className = "grid size-10 place-items-center rounded-full border-[3px] border-white text-sm font-semibold text-white shadow-lg transition-transform hover:scale-110";
+  el.className = "gt-person grid size-10 place-items-center rounded-full border-[3px] border-white text-sm font-semibold text-white shadow-lg transition-transform hover:scale-110";
   el.style.background = p.color;
   el.style.opacity = p.stale ? "0.55" : "1";
   el.textContent = p.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
@@ -431,7 +431,7 @@ export default function MapView(props: Props) {
     for (const [id, m] of markers.current) if (!keep.has(id)) { m.remove(); markers.current.delete(id); }
     for (const p of show) {
       markers.current.get(p.id)?.remove();
-      const m = new Marker({ element: personElement(p, () => propsRef.current.onPersonClick?.(p.id)) }).setLngLat([p.lon, p.lat]).addTo(map);
+      const m = new Marker({ element: personElement(p, () => propsRef.current.onPersonClick?.(p.id)), anchor: "bottom", offset: [0, -14] }).setLngLat([p.lon, p.lat]).addTo(map);
       markers.current.set(p.id, m);
     }
   }, [props.people, layers.family, !!styleUrl]); // eslint-disable-line react-hooks/exhaustive-deps

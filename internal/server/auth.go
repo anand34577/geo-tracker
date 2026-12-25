@@ -32,10 +32,20 @@ const argonMem, argonTime, argonThreads = 46 * 1024, 1, 1
 
 var b64 = base64.RawStdEncoding
 
+// argonSlots bounds the memory all password checks together can take (argonMem each): a burst of
+// sign-ins waits its turn instead of exhausting a small server.
+var argonSlots = make(chan struct{}, 4)
+
+func argonKey(pw string, salt []byte, t, m uint32, p uint8, n uint32) []byte {
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
+	return argon2.IDKey([]byte(pw), salt, t, m, p, n)
+}
+
 func HashPassword(pw string) string {
 	salt := make([]byte, 16)
 	rand.Read(salt)
-	key := argon2.IDKey([]byte(pw), salt, argonTime, argonMem, argonThreads, 32)
+	key := argonKey(pw, salt, argonTime, argonMem, argonThreads, 32)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", argonMem, argonTime, argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key))
 }
 
@@ -54,7 +64,7 @@ func checkPassword(hash, pw string) bool {
 	if err1 != nil || err2 != nil {
 		return false
 	}
-	return subtle.ConstantTimeCompare(argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(key))), key) == 1
+	return subtle.ConstantTimeCompare(argonKey(pw, salt, t, m, p, uint32(len(key))), key) == 1
 }
 
 // dummyHash keeps login timing equal for unknown emails.
@@ -221,6 +231,18 @@ type accountReq struct {
 }
 
 func (s *Server) postSetup(w http.ResponseWriter, r *http.Request) {
+	// Anyone can call this, also long after setup: answer before doing any expensive work.
+	if !s.logins.allow("setup:"+s.clientIP(r), 20, 15*time.Minute) {
+		fail(w, http.StatusTooManyRequests, "too many attempts, try again in 15 minutes")
+		return
+	}
+	if n, err := s.db.CountUsers(r.Context()); err != nil {
+		internal(w, r, err)
+		return
+	} else if n > 0 {
+		fail(w, http.StatusConflict, "setup is already complete")
+		return
+	}
 	var req accountReq
 	if !decode(w, r, &req) {
 		return
@@ -289,7 +311,7 @@ func (s *Server) checkLogin(w http.ResponseWriter, r *http.Request, req loginReq
 		return nil
 	}
 	secret, err := s.db.TOTPSecret(r.Context(), u.ID)
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrSealed) { // unreadable: only a recovery code gets in
 		internal(w, r, err)
 		return nil
 	}
@@ -351,8 +373,8 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request, u *store.User) 
 		u.Name = strings.TrimSpace(*req.Name)
 	}
 	if req.Email != nil {
-		if newEmail, _ := cleanEmail(*req.Email); newEmail != u.Email && u.PasswordHash != "!" && !checkPassword(u.PasswordHash, req.Password) {
-			fail(w, http.StatusForbidden, "enter your current password to change your email")
+		if newEmail, _ := cleanEmail(*req.Email); newEmail != u.Email && u.PasswordHash != "!" &&
+			!s.confirmPassword(w, u, req.Password, http.StatusForbidden, "enter your current password to change your email") {
 			return
 		}
 		u.Email = *req.Email
@@ -389,13 +411,12 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, u *store
 	if !decode(w, r, &req) {
 		return
 	}
-	// SSO-only accounts have no password yet; being signed in is enough to set a first one.
-	if u.PasswordHash != "!" && !checkPassword(u.PasswordHash, req.Current) {
-		fail(w, http.StatusBadRequest, "current password is wrong")
-		return
-	}
 	if len(req.New) < minPassword {
 		fail(w, http.StatusBadRequest, fmt.Sprintf("password must be at least %d characters", minPassword))
+		return
+	}
+	// SSO-only accounts have no password yet; being signed in is enough to set a first one.
+	if u.PasswordHash != "!" && !s.confirmPassword(w, u, req.Current, http.StatusBadRequest, wrongPassword) {
 		return
 	}
 	var keep []byte

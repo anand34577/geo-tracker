@@ -104,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	handle("GET /api/v1/points", s.user(s.getPoints))
 	handle("DELETE /api/v1/points", s.user(s.deletePoints))
 	handle("GET /api/v1/points/latest", s.user(s.latestPoint))
+	handle("GET /api/v1/points/deleted", s.user(s.deletedPoints))
 	handle("GET /api/v1/stats", s.user(s.stats))
 	handle("GET /api/v1/timeline", s.user(s.getTimeline))
 	handle("POST /api/v1/timeline/rebuild", s.user(s.rebuildTimeline))
@@ -298,7 +299,7 @@ func (s *Server) clientIP(r *http.Request) string {
 	if s.fromTrustedProxy(r) {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
-			return strings.TrimSpace(parts[len(parts)-1])
+			return limiterIP(strings.TrimSpace(parts[len(parts)-1]))
 		}
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)

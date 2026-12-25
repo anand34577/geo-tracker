@@ -121,6 +121,11 @@ class Prefs(ctx: Context) {
         get() = read { p.getLong("pulledTo", 0) }
         set(v) = put { putLong("pulledTo", v) }
 
+    /** The last deletion on the server that was repeated here. */
+    var deletionsSeen: Long
+        get() = read { p.getLong("deletionsSeen", 0) }
+        set(v) = put { putLong("deletionsSeen", v) }
+
     /** auto | light | dark */
     var theme: String
         get() = read { p.getString("theme", "auto")!! }
@@ -139,9 +144,14 @@ class Prefs(ctx: Context) {
         get() = read { p.getStringSet("insecureHosts", emptySet())!! }
         set(v) = put { putStringSet("insecureHosts", v) }
 
+    /** The welcome screen was answered. */
+    var welcomed: Boolean
+        get() = read { p.getBoolean("welcomed", false) }
+        set(v) = put { putBoolean("welcomed", v) }
+
     fun signOut() {
         secret.edit { clear() }
-        put { remove("deviceId"); remove("userName"); remove("pulledTo"); remove("lastSync"); remove("syncError") }
+        put { remove("deviceId"); remove("userName"); remove("pulledTo"); remove("deletionsSeen"); remove("lastSync"); remove("syncError") }
     }
 
     private companion object {

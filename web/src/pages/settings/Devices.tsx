@@ -14,6 +14,7 @@ import { RadioCards } from "../../components/controls";
 import { Button, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, Notice, Section, Skeleton, cn, useToast } from "../../components/ui";
 
 const apps = [
+  { id: "app", name: "GeoTracker", platforms: "Android" },
   { id: "colota", name: "Colota", platforms: "Android" },
   { id: "owntracks", name: "OwnTracks", platforms: "Android · iOS" },
   { id: "overland", name: "Overland", platforms: "iOS · Android" },
@@ -89,6 +90,22 @@ function setupFor(client: string, base: string, token: string, name: string) {
         steps: "devices.stepsOther",
       };
   }
+}
+
+/** Our own app needs no key: it signs in and adds itself to the list of devices. */
+function OwnAppSetup() {
+  const { t } = useTranslation();
+  const { data: config } = useConfig();
+  return (
+    <div className="space-y-4 rounded-xl border border-border bg-surface-2/50 p-4">
+      <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
+        {(t("devices.stepsApp", { returnObjects: true }) as string[]).map((step) => <li key={step}>{step}</li>)}
+      </ol>
+      <a href="https://github.com/anand34577/geo-tracker/releases/latest" target="_blank" rel="noreferrer" className="block text-sm font-medium text-primary hover:underline">{t("devices.getApp")}</a>
+      <CopyField label={t("devices.serverAddress")} value={config?.base_url ?? location.origin} />
+      {config && !config.base_url.startsWith("https://") && <Notice tone="warning">{t("devices.httpsWarning")}</Notice>}
+    </div>
+  );
 }
 
 function SetupView({ device, token }: { device: Device; token: string }) {
@@ -216,7 +233,7 @@ export default function DevicesTab() {
       </Section>
 
       <Dialog open={adding} onClose={close} title={created ? t("devices.setupTitle", { name: created.device.name }) : t("devices.add")} wide
-        footer={created ? <Button variant="primary" onClick={close}>{t("common.done")}</Button> : (
+        footer={created || form.client === "app" ? <Button variant="primary" onClick={close}>{t("common.done")}</Button> : (
           <>
             <Button variant="ghost" onClick={close}>{t("common.cancel")}</Button>
             <Button variant="primary" loading={create.isPending} disabled={!form.name.trim()} onClick={() => create.mutate()}>{t("common.continue")}</Button>
@@ -240,9 +257,11 @@ export default function DevicesTab() {
                 }))}
               />
             </div>
+            {form.client === "app" ? <OwnAppSetup /> : (
             <Field label={t("devices.name")} error={create.error?.message}>
               {(id) => <Input id={id} value={form.name} maxLength={60} placeholder={t("devices.namePlaceholder")} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
             </Field>
+            )}
           </div>
         )}
       </Dialog>

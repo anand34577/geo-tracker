@@ -8,6 +8,7 @@ export type Prefs = {
   units?: "metric" | "imperial";
   clock?: "24h" | "12h";
   basemap?: string;
+  tz?: string; // where the browser last was, for times in messages the server sends
 };
 
 export type User = {
@@ -217,6 +218,7 @@ export type System = {
   outbound_private_blocked: boolean;
   /** A reverse proxy is in front but missing from GT_TRUSTED_PROXIES. */
   proxy_untrusted: boolean;
+  secrets_unreadable: number;
 };
 export type PointStats = { count: number; first: number | null; last: number | null };
 

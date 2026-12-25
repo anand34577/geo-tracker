@@ -42,6 +42,18 @@ export function useApplyPrefs(p: Prefs) {
   }, [p]);
 }
 
+/** Tells the server which time zone to use in notifications and automation messages. */
+export function useReportTimezone(user: User) {
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const known = user.prefs?.tz;
+  useEffect(() => {
+    if (!here || here === known) return;
+    api<User>("/me", { method: "PATCH", body: { prefs: { ...user.prefs, tz: here } } })
+      .then((u) => queryClient.setQueryData(["me"], u))
+      .catch(() => {}); // next visit
+  }, [here, known]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 /** Whether dark mode is currently active (re-renders on change). */
 export function useIsDark(): boolean {
   return useSyncExternalStore(
@@ -55,7 +67,7 @@ export function useIsDark(): boolean {
 
 export function usePrefs(): Required<Prefs> {
   const p = useUser()?.prefs ?? cachedPrefs(); // signed-out pages (share links) use the cached look
-  return { theme: p.theme ?? "system", accent: p.accent ?? "teal", units: p.units ?? "metric", clock: p.clock ?? "24h", basemap: p.basemap ?? "" };
+  return { theme: p.theme ?? "system", accent: p.accent ?? "teal", units: p.units ?? "metric", clock: p.clock ?? "24h", basemap: p.basemap ?? "", tz: p.tz ?? "" };
 }
 
 /** Saves preference changes optimistically: the UI updates before the server confirms. */

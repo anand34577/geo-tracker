@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ScrollText, Activity, ArchiveRestore, DatabaseBackup, Download, Plus, Search, Settings2, Trash2, Upload, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +7,7 @@ import { api, queryClient, upload, useUser, type AuditEntry, type Backup, type S
 import { bytes, dateTime, number } from "../lib/format";
 import { usePrefs } from "../lib/prefs";
 import { TabLayout } from "../components/Tabs";
-import { Button, ConfirmDialog, Dialog, ErrorState, Field, Input, Notice, Section, ShowMore, Skeleton, Spinner, cn, useLimit, useToast } from "../components/ui";
+import { Button, ConfirmDialog, Dialog, ErrorState, Field, Input, Notice, Section, ShowMore, Skeleton, Spinner, cn, useLimit, useToast, buttonClass } from "../components/ui";
 import { Checkbox, Select, Stepper, Switch } from "../components/controls";
 import { CustomMaps, parseCustomMaps } from "./admin/CustomMaps";
 
@@ -122,10 +122,14 @@ function UsersTab() {
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(form); }}>
             {save.error && <Notice tone="danger">{save.error.message}</Notice>}
             <Field label={t("setup.name")}>{(id) => <Input id={id} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
+            {form.id === me.id ? (
+              <p className="text-sm text-muted">{t("admin.ownSignIn")} <Link to="/settings" className="font-medium text-primary hover:underline">{t("nav.settings")}</Link></p>
+            ) : (<>
             <Field label={t("auth.email")}>{(id) => <Input id={id} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
             <Field label={form.id ? t("admin.newPassword") : t("auth.password")} hint={form.id ? t("admin.passwordKeep") : t("setup.passwordHint")}>
               {(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}
             </Field>
+            </>)}
             <Field label={t("admin.roleLabel")}>
               {(id) => (
                 <Select id={id} label={t("admin.roleLabel")} value={form.role} onChange={(role) => setForm({ ...form, role })} options={[
@@ -226,6 +230,7 @@ function SystemTab() {
         ) : (
           <div className="space-y-4">
             {!s.https && <Notice tone="warning">{t("admin.httpsWarning")}</Notice>}
+            {s.secrets_unreadable > 0 && <Notice tone="danger">{t("admin.secretsWarning")}</Notice>}
             {s.proxy_untrusted && <Notice tone="warning">{t("admin.proxyWarning")}</Notice>}
             {!s.last_backup && <Notice tone="warning">{t("admin.noBackupWarning")}</Notice>}
             {s.counts.users > 1 && !s.outbound_private_blocked && <Notice tone="warning">{t("admin.ssrfWarning")}</Notice>}
@@ -247,7 +252,7 @@ function SystemTab() {
       <Section title={t("admin.backups")} description={t("admin.backupsDesc")}
         actions={
           <div className="flex gap-2">
-            <input ref={fileInput} type="file" accept=".gz,.db" className="sr-only" onChange={(e) => e.target.files?.[0] && setRestoring(e.target.files[0])} />
+            <input ref={fileInput} type="file" accept=".gz,.db" aria-label={t("admin.restoreFile")} tabIndex={-1} className="sr-only" onChange={(e) => e.target.files?.[0] && setRestoring(e.target.files[0])} />
             <Button size="sm" icon={Upload} onClick={() => fileInput.current?.click()}>{t("admin.restoreFile")}</Button>
             <Button size="sm" variant="primary" icon={DatabaseBackup} loading={create.isPending} onClick={() => create.mutate()}>{t("admin.backupNow")}</Button>
           </div>
@@ -264,8 +269,8 @@ function SystemTab() {
                   <p className="truncate font-mono text-sm">{b.name}</p>
                   <p className="text-xs text-muted">{dateTime(b.created, clock)} · {bytes(b.size)}</p>
                 </div>
-                <a href={`/api/v1/admin/backups/${encodeURIComponent(b.name)}`} download aria-label={t("admin.download")}>
-                  <Button size="icon" variant="ghost" tabIndex={-1}><Download className="size-4" /></Button>
+                <a href={`/api/v1/admin/backups/${encodeURIComponent(b.name)}`} download aria-label={t("admin.download")} title={t("admin.download")} className={buttonClass("ghost", "icon")}>
+                  <Download className="size-4" aria-hidden />
                 </a>
                 <Button size="sm" variant="ghost" icon={ArchiveRestore} onClick={() => setRestoring(b)}>{t("admin.restore")}</Button>
                 <Button size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => setDeleting(b)}><Trash2 className="size-4" /></Button>

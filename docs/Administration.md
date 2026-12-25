@@ -27,7 +27,11 @@ restic -r sftp:nas:/backups/geotracker backup /srv/geotracker/data/backups
 
 or `rclone sync data/backups remote:geotracker-backups`.
 
-**Treat backups as secrets.** Besides location history they contain the SMTP password and each person's Gotify token and Immich API key. Keep off-site copies encrypted (restic encrypts by default; with rclone use a `crypt` remote).
+**Keep a copy of `data/secret.key` too, in another place** (a password manager is fine; it is one line and never changes). Saved passwords and tokens are encrypted with it: the SMTP and single sign-on passwords, two-factor secrets, everyone's notification and Immich settings, and automation actions. Backups never contain it, so a leaked backup doesn't give those away.
+
+If you restore without the key, all location history comes back, but those have to be entered again, and people with two-factor sign-in need a recovery code (or an admin to turn it off for them). Admin → System says so when it happens. If you find the key later, copy it into the data folder and restart.
+
+**Treat backups as private anyway.** They hold everyone's location history and password hashes, and backups made before this encryption was added hold the passwords and tokens in plain text. Keep off-site copies encrypted (restic encrypts by default; with rclone use a `crypt` remote). Downloading a backup is recorded in the audit log.
 
 ### Restore
 
@@ -66,7 +70,7 @@ On start, if the new version needs database changes, GeoTracker first writes `pr
 2. Copy the whole `data/` folder to the new server.
 3. Start GeoTracker there and point your DNS at it.
 
-Phones keep working if the URL stays the same. Alternatively, download a backup in the UI and **Restore from file** on a fresh instance.
+Phones keep working if the URL stays the same. Alternatively, download a backup in the UI, copy `secret.key` into the data folder of a fresh instance, start it and use **Restore from file**.
 
 **Coming from Dawarich or elsewhere?** Export GPX or GeoJSON there, import it here, then point your phone apps at the new server.
 

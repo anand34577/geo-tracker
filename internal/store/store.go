@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"crypto/cipher"
 	"database/sql"
 	"embed"
 	"errors"
@@ -36,6 +37,9 @@ const (
 type Store struct {
 	W, R *sql.DB
 	Dir  string
+	key  cipher.AEAD
+	// Unreadable counts saved secrets encrypted with another key (see secrets.go), as of the start.
+	Unreadable int
 }
 
 const pragmas = "?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32000)"
@@ -68,9 +72,17 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	}
 	r.SetMaxOpenConns(4)
 	s := &Store{W: w, R: r, Dir: dir}
+	if s.key, err = loadKey(dir); err != nil {
+		s.Close()
+		return nil, err
+	}
 	if err := s.migrate(ctx); err != nil {
 		s.Close()
 		return nil, err
+	}
+	if err := s.sealStored(ctx); err != nil {
+		s.Close()
+		return nil, fmt.Errorf("encrypt saved secrets: %w", err)
 	}
 	return s, nil
 }

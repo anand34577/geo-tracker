@@ -58,8 +58,10 @@ func cleanCode(code string) string {
 // secondFactor checks and spends an authenticator or recovery code.
 func (s *Server) secondFactor(ctx context.Context, userID int64, secret, code string) (bool, error) {
 	code = cleanCode(code)
-	if step, ok := totpStep(secret, code, time.Now()); ok {
-		return s.db.UseTOTPStep(ctx, userID, step)
+	if secret != "" { // codes for an empty secret could be computed by anyone
+		if step, ok := totpStep(secret, code, time.Now()); ok {
+			return s.db.UseTOTPStep(ctx, userID, step)
+		}
 	}
 	return s.db.UseRecoveryCode(ctx, userID, hashToken(code))
 }
@@ -74,14 +76,17 @@ func (s *Server) newTwoFactor(w http.ResponseWriter, r *http.Request, u *store.U
 	writeJSON(w, http.StatusOK, map[string]string{"secret": secret, "url": otpauth})
 }
 
-// confirmPassword guards two-factor changes: a borrowed browser must not be enough.
-func (s *Server) confirmPassword(w http.ResponseWriter, r *http.Request, u *store.User, password string) bool {
+const wrongPassword = "current password is wrong"
+
+// confirmPassword guards sign-in settings (password, email, two-factor): a borrowed browser must
+// not be enough, nor may it be used to guess the password. A wrong one is answered with status and msg.
+func (s *Server) confirmPassword(w http.ResponseWriter, u *store.User, password string, status int, msg string) bool {
 	if !s.logins.allow(fmt.Sprintf("confirm:%d", u.ID), 10, 15*time.Minute) {
 		fail(w, http.StatusTooManyRequests, "too many attempts, try again in 15 minutes")
 		return false
 	}
 	if !checkPassword(u.PasswordHash, password) {
-		fail(w, http.StatusBadRequest, "current password is wrong")
+		fail(w, status, msg)
 		return false
 	}
 	return true
@@ -100,7 +105,7 @@ func (s *Server) enableTwoFactor(w http.ResponseWriter, r *http.Request, u *stor
 		fail(w, http.StatusConflict, "two-factor sign-in is already on")
 		return
 	}
-	if !s.confirmPassword(w, r, u, req.Password) {
+	if !s.confirmPassword(w, u, req.Password, http.StatusBadRequest, wrongPassword) {
 		return
 	}
 	step, ok := totpStep(req.Secret, cleanCode(req.Code), time.Now())
@@ -127,7 +132,7 @@ func (s *Server) disableTwoFactor(w http.ResponseWriter, r *http.Request, u *sto
 	var req struct {
 		Password string `json:"password"`
 	}
-	if !decode(w, r, &req) || !s.confirmPassword(w, r, u, req.Password) {
+	if !decode(w, r, &req) || !s.confirmPassword(w, u, req.Password, http.StatusBadRequest, wrongPassword) {
 		return
 	}
 	if err := s.db.DisableTwoFactor(r.Context(), u.ID); err != nil {

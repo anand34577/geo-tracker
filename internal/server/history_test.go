@@ -22,7 +22,7 @@ func TestVisitEditsSearchAndRecap(t *testing.T) {
 	// Last month: home only. This month: home, a café, a bakery, back home.
 	const h = 3_600_000
 	t0 := time.Now().Add(-48 * time.Hour).UnixMilli()
-	db.ReplaceTimeline(ctx, u.ID, 0, []timeline.Visit{
+	seedTimeline(t, db, u.ID, []timeline.Visit{
 		{Start: t0 - 40*24*h, End: t0 - 40*24*h + h, Lat: 52.52, Lon: 13.40},
 		{Start: t0, End: t0 + h, Lat: 52.52, Lon: 13.40},
 		{Start: t0 + 2*h, End: t0 + 3*h, Lat: 52.50, Lon: 13.30},

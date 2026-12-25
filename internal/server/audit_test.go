@@ -45,9 +45,7 @@ func TestFamilyPlaceHidesPrivateZoneVisit(t *testing.T) {
 
 	now := time.Now().UnixMilli()
 	db.InsertPoints(ctx, sam.ID, 0, 0, []geo.Point{{TS: now - 60_000, Lat: 52.50, Lon: 13.40}})
-	if err := db.ReplaceTimeline(ctx, sam.ID, 0, []timeline.Visit{{Start: now - 3_600_000, End: now - 300_000, Lat: 52.53, Lon: 13.45, Radius: 30, Points: 10}}, nil); err != nil {
-		t.Fatal(err)
-	}
+	seedTimeline(t, db, sam.ID, []timeline.Visit{{Start: now - 3_600_000, End: now - 300_000, Lat: 52.53, Lon: 13.45, Radius: 30, Points: 10}}, nil)
 	vs, _, _ := db.Timeline(ctx, sam.ID, 0, now)
 	gc, _ := db.InsertGeocode(ctx, store.Geocode{Lat: 52.53, Lon: 13.45, Provider: "x", Name: "12 Secret Street", City: "Berlin"})
 	db.SetVisitGeocode(ctx, vs[0].ID, gc)
@@ -132,6 +130,35 @@ func TestTwoDevicesDoNotFlapAutomations(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	if n := hits.Load(); n > 0 {
 		t.Errorf("%d webhooks fired for a user who never left home", n)
+	}
+}
+
+// Flapping at the edge of a place runs a rule once per event within the cooldown, not every time.
+func TestCooldownStopsFlapping(t *testing.T) {
+	_, _, db := newTestServer(t)
+	ctx := context.Background()
+	u, _ := db.CreateFirstAdmin(ctx, "ana@example.com", "Ana", HashPassword("correct horse"))
+	pl := &store.Place{Name: "Home", Icon: "home", Lat: 52.53, Lon: 13.45, Radius: 100}
+	db.CreatePlace(ctx, u.ID, pl)
+	a := &store.Automation{UserID: u.ID, PlaceID: pl.ID, Name: "x", OnArrive: true, OnLeave: true, Enabled: true, CooldownMin: 5, Actions: json.RawMessage(`[]`)}
+	if err := db.CreateAutomation(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	ran := map[string]int{}
+	for i := range 6 {
+		event := []string{"arrive", "leave"}[i%2]
+		if ok, err := db.ClaimAutomationRun(ctx, a, event); err != nil {
+			t.Fatal(err)
+		} else if ok {
+			ran[event]++
+		}
+	}
+	if ran["arrive"] != 1 || ran["leave"] != 1 {
+		t.Errorf("ran %v, want each once", ran)
+	}
+	db.W.Exec(`UPDATE automations SET last_arrive_at = last_arrive_at - 300000`)
+	if ok, _ := db.ClaimAutomationRun(ctx, a, "arrive"); !ok {
+		t.Error("still silent after the cooldown")
 	}
 }
 

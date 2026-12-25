@@ -66,13 +66,24 @@ func (e autoEvent) verb() string {
 }
 
 func (e autoEvent) vars() map[string]string {
-	t := time.UnixMilli(e.Point.TS)
+	t := time.UnixMilli(e.Point.TS).In(userLocation(e.User))
 	lat, lon := strconv.FormatFloat(e.Point.Lat, 'f', 6, 64), strconv.FormatFloat(e.Point.Lon, 'f', 6, 64)
 	return map[string]string{
 		"user": e.User.Name, "place": e.Place.Name, "event": e.Event, "verb": e.verb(),
 		"time": t.Format("15:04"), "date": t.Format("2006-01-02"), "lat": lat, "lon": lon,
 		"map_url": "https://www.openstreetmap.org/?mlat=" + lat + "&mlon=" + lon + "#map=17/" + lat + "/" + lon,
 	}
+}
+
+// userLocation is the person's time zone as their browser last reported it, else the server's.
+func userLocation(u *store.User) *time.Location {
+	var prefs struct{ TZ string }
+	if json.Unmarshal(u.Prefs, &prefs) == nil && prefs.TZ != "" {
+		if loc, err := time.LoadLocation(prefs.TZ); err == nil {
+			return loc
+		}
+	}
+	return time.Local
 }
 
 // render fills {{placeholders}}. escape is applied to each value (JSON or URL escaping).
@@ -235,9 +246,9 @@ func (s *Server) runAutomations(u *store.User, pl store.Place, event string, p g
 			if (event == "arrive" && !a.OnArrive) || (event == "leave" && !a.OnLeave) {
 				continue
 			}
-			// Cooldown only suppresses the same event repeating (GPS flapping at the edge),
+			// The cooldown counts each event on its own (GPS flapping at the edge repeats both),
 			// so an arrive is never swallowed just because the matching leave fired a moment ago.
-			if a.LastFiredAt != nil && a.LastEvent == event && time.Since(time.UnixMilli(*a.LastFiredAt)) < time.Duration(a.CooldownMin)*time.Minute {
+			if ok, err := s.db.ClaimAutomationRun(ctx, a, event); err != nil || !ok {
 				continue
 			}
 			if !s.quotas.allow("automation:"+strconv.FormatInt(u.ID, 10), 60, time.Hour) {

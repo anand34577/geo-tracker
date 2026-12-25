@@ -23,20 +23,20 @@ export function PeriodMenu({ from, to, day, onAddVisit }: { from: number; to: nu
   const [deleting, setDeleting] = useState(false);
   const close = () => setOpen(false);
   const del = useMutation({
-    mutationFn: () => api<{ deleted: number }>(`/points?from=${from}&to=${to}`, { method: "DELETE" }),
+    mutationFn: () => api<{ deleted: number; visits: number }>(`/points?from=${from}&to=${to}`, { method: "DELETE" }),
     onSuccess: (r) => {
       refreshLocationData();
-      toast("success", t("data.deleted", { count: r.deleted }));
+      toast("success", r.deleted || !r.visits ? t("data.deleted", { count: r.deleted }) : t("data.deletedVisits", { count: r.visits }));
       setDeleting(false);
     },
   });
   const label = t(day ? "timeline.dayMenu" : "timeline.periodMenu");
   return (
     <>
-      <Button ref={btn} variant="ghost" size="icon" className="size-8" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+      <Button ref={btn} variant="ghost" size="icon" className="size-8" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
         <MoreHorizontal className="size-4" />
       </Button>
-      <Popover anchor={btn} open={open} onClose={close} align="end" className="w-60 p-1.5">
+      <Popover menu={label} anchor={btn} open={open} onClose={close} align="end" className="w-60 p-1.5">
         <MenuItem icon={CalendarPlus} label={t("addVisit.title")} onClick={() => { close(); onAddVisit(); }} />
         <MenuItem icon={Share2} label={t("timeline.sharePeriod")} onClick={() => navigate(`/sharing?from=${from}&to=${to}`)} />
         <MenuItem icon={Download} label={t("timeline.downloadGpx")} href={`/api/v1/export?format=gpx&from=${from}&to=${to}`} download onClick={close} />

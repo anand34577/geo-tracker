@@ -114,12 +114,6 @@ func (s *Server) publicShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	approx := sh.Precision == "approx"
-	zones, err := s.privateZones(r.Context(), sh.UserID)
-	if err != nil {
-		internal(w, r, err)
-		return
-	}
-	hidden := func(lat, lon float64) bool { return matchPlace(zones, lat, lon) != nil }
 	pt := func(p geo.Point) []any {
 		if approx {
 			return []any{p.TS, coarsen(p.Lat), coarsen(p.Lon), nil}
@@ -130,6 +124,11 @@ func (s *Server) publicShare(w http.ResponseWriter, r *http.Request) {
 	if sh.Kind == "range" {
 		from, to = *sh.From, *sh.To
 	}
+	sv, err := s.othersView(r.Context(), sh.UserID, from, to, approx)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
 	rows := [][]any{}
 	total, err := s.db.CountPoints(r.Context(), sh.UserID, from, to, 100)
 	if err != nil {
@@ -139,7 +138,7 @@ func (s *Server) publicShare(w http.ResponseWriter, r *http.Request) {
 	step := max(1, int(math.Ceil(float64(total)/20_000)))
 	i := 0
 	err = s.db.ForEachPoint(r.Context(), sh.UserID, from, to, 100, func(p geo.Point) error {
-		if hidden(p.Lat, p.Lon) {
+		if sv.hiddenPoint(p) {
 			return nil
 		}
 		if i++; (i-1)%step == 0 {
@@ -156,23 +155,22 @@ func (s *Server) publicShare(w http.ResponseWriter, r *http.Request) {
 		"expires_at": sh.ExpiresAt, "from": sh.From, "to": sh.To, "points": rows,
 	}
 	if sh.Kind == "live" {
-		if p, err := s.db.LatestPoint(r.Context(), sh.UserID); err == nil && p != nil && !hidden(p.Lat, p.Lon) {
-			out["latest"] = pt(*p)
+		if p, err := s.db.LatestPoint(r.Context(), sh.UserID); err == nil && p != nil {
+			if _, hide, err := s.hiddenNow(r.Context(), sh.UserID, *p); err == nil && !hide {
+				out["latest"] = pt(*p)
+			}
 		}
 	} else {
-		visits, _, err := s.db.Timeline(r.Context(), sh.UserID, from, to)
+		visits, _, err := s.timeline(r.Context(), sv)
 		if err == nil {
 			vs := make([]map[string]any, 0, len(visits))
 			for _, v := range visits {
-				if hidden(v.Lat, v.Lon) {
-					continue
-				}
 				name := cmp(v.CustomName, v.Name) // the owner's correction beats the geocoder
 				lat, lon := v.Lat, v.Lon
 				if approx {
 					name, lat, lon = v.City, coarsen(lat), coarsen(lon)
 				}
-				vs = append(vs, map[string]any{"start": v.Start, "end": v.End, "lat": lat, "lon": lon, "name": name, "city": v.City})
+				vs = append(vs, map[string]any{"start": v.Start, "end": min(v.End, to), "lat": lat, "lon": lon, "name": name, "city": v.City})
 			}
 			out["visits"] = vs
 		}

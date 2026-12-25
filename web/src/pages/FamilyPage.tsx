@@ -8,6 +8,7 @@ import { api, queryClient, useUser, type AlertRule, type FamilyPerson, type Grou
 import { ago, dateTime } from "../lib/format";
 import { useFamily, useGroups, usePlaces } from "../lib/data";
 
+import { MenuItem } from "../components/MenuItem";
 import { Checkbox, Popover, RadioCards, Select, Switch } from "../components/controls";
 import { Avatar, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, Notice, PageHeader, Skeleton, cn, pageClass, useToast } from "../components/ui";
 
@@ -179,10 +180,10 @@ function GroupCard({ group, onEditSharing }: { group: Group; onEditSharing: (m: 
           <p className="text-sm text-muted">{t("family.memberCount", { count: group.members.length })}</p>
         </div>
         {owner && <Button size="sm" icon={UserPlus} onClick={() => setInviting(true)}>{t("family.invite")}</Button>}
-        <Button size="icon" variant="ghost" ref={menuBtn} aria-label={t("family.groupMenu")} aria-expanded={menu} onClick={() => setMenu(!menu)}>
+        <Button size="icon" variant="ghost" ref={menuBtn} aria-label={t("family.groupMenu")} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           <MoreHorizontal className="size-5" />
         </Button>
-        <Popover anchor={menuBtn} open={menu} onClose={() => setMenu(false)} align="end" className="w-52 p-1.5">
+        <Popover menu={t("family.groupMenu")} anchor={menuBtn} open={menu} onClose={() => setMenu(false)} align="end" className="w-52 p-1.5">
           {owner && <MenuItem icon={Pencil} label={t("family.rename")} onClick={() => { setMenu(false); setRenaming(group.name); }} />}
           <MenuItem icon={LogOut} label={t("family.leave")} onClick={() => { setMenu(false); setConfirm("leave"); }} />
           {owner && <MenuItem icon={Trash2} danger label={t("family.deleteGroup")} onClick={() => { setMenu(false); setConfirm("delete"); }} />}
@@ -240,24 +241,14 @@ function GroupCard({ group, onEditSharing }: { group: Group; onEditSharing: (m: 
   );
 }
 
-
-function MenuItem({ icon: Icon, label, onClick, danger }: { icon: typeof Pencil; label: string; onClick: () => void; danger?: boolean }) {
-  return (
-    <button onClick={onClick} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm hover:bg-surface-2", danger ? "text-danger" : "text-fg")}>
-      <Icon className="size-4" aria-hidden />
-      {label}
-    </button>
-  );
-}
-
 function PauseMenu({ onPause, loading }: { onPause: (hours: number) => void; loading: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <Button size="sm" variant="ghost" icon={Pause} loading={loading} ref={btn} aria-expanded={open} onClick={() => setOpen(!open)}>{t("family.pause")}</Button>
-      <Popover anchor={btn} open={open} onClose={() => setOpen(false)} align="end" className="w-52 p-1.5">
+      <Button size="sm" variant="ghost" icon={Pause} loading={loading} ref={btn} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{t("family.pause")}</Button>
+      <Popover menu={t("family.pause")} anchor={btn} open={open} onClose={() => setOpen(false)} align="end" className="w-52 p-1.5">
         {[1, 4, 8, 24].map((h) => <MenuItem key={h} icon={Pause} label={t("family.pauseFor", { count: h })} onClick={() => { setOpen(false); onPause(h); }} />)}
       </Popover>
     </>

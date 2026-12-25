@@ -27,7 +27,23 @@ const minTS = 631152000000
 func (p Point) Valid() bool {
 	return p.Lat >= -90 && p.Lat <= 90 && p.Lon >= -180 && p.Lon <= 180 &&
 		!(p.Lat == 0 && p.Lon == 0) &&
-		p.TS > minTS && p.TS < time.Now().Add(24*time.Hour).UnixMilli()
+		p.TS > minTS && p.TS < time.Now().Add(maxAhead).UnixMilli()
+}
+
+// maxAhead is how far a fix may lie in the future: enough for clocks that run fast, not for wrong ones.
+const maxAhead = time.Hour
+
+// Clean drops optional values that make no sense: files can hold "inf" or a 900 % battery, and
+// JSON cannot represent the former at all.
+func (p *Point) Clean() {
+	for _, f := range []**float64{&p.Accuracy, &p.Altitude, &p.Speed, &p.Bearing} {
+		if *f != nil && (math.IsNaN(**f) || math.IsInf(**f, 0)) {
+			*f = nil
+		}
+	}
+	if p.Battery != nil && (*p.Battery < 0 || *p.Battery > 100) {
+		p.Battery = nil
+	}
 }
 
 const earthRadius = 6371008.8 // meters

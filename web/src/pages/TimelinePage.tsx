@@ -24,7 +24,7 @@ import { Memories, PeriodMenu, RemovedVisits } from "./timeline/PeriodTools";
 import { PlaceDialog, PlaceIcon, type PlaceDraft } from "../components/places";
 import { PhotoGallery, photoUrl, usePhotos, type Photo } from "../components/Photos";
 import { AreaChart } from "../components/Chart";
-import { Avatar, Button, cn, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, Notice, Segmented, Skeleton, Textarea, useToast } from "../components/ui";
+import { Avatar, Button, cn, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, Notice, Segmented, Skeleton, Textarea, useToast, LoadFailed } from "../components/ui";
 
 export const modeIcons: Record<TripMode, LucideIcon> = { walk: Footprints, cycle: Bike, drive: Car, train: TrainFront, flight: Plane, unknown: CircleHelp };
 
@@ -231,6 +231,7 @@ export default function TimelinePage() {
         </div>
 
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
+          {points.isError && <LoadFailed onRetry={() => points.refetch()} />}
           {!viewUser && photos.data && <PhotoGallery photos={photos.data} clock={clock} onLocate={locatePhoto} locatedId={located?.id} />}
           {timeline.isError ? (
             <ErrorState error={timeline.error} retry={() => timeline.refetch()} />
@@ -383,11 +384,11 @@ function VisitItem({ v, bounds, active, clock, editable, onSelect, onSave, onEdi
         )}
         {editable && (
           <>
-            <Button ref={menuBtn} variant="ghost" size="icon" aria-expanded={menu} className={cn("size-9", reveal, menu && "md:opacity-100")}
+            <Button ref={menuBtn} variant="ghost" size="icon" aria-haspopup="menu" aria-expanded={menu} className={cn("size-9", reveal, menu && "md:opacity-100")}
               onClick={() => setMenu(!menu)} aria-label={t("timeline.visitMenu")} title={t("timeline.visitMenu")}>
               <MoreHorizontal className="size-4" />
             </Button>
-            <Popover anchor={menuBtn} open={menu} onClose={() => setMenu(false)} align="end" className="w-60 p-1.5">
+            <Popover menu={t("timeline.visitMenu")} anchor={menuBtn} open={menu} onClose={() => setMenu(false)} align="end" className="w-60 p-1.5">
               {item(Pencil, t("timeline.rename"), onEdit)}
               {item(NotebookPen, t(v.note ? "timeline.editNoteAction" : "timeline.addNote"), onEdit)}
               {onMerge && item(Merge, t("timeline.merge"), onMerge)}
@@ -491,7 +492,7 @@ function TripItem({ trip, units, clock, editable, open, onToggle, onHover, stats
         <span className={cn("ml-2 grid size-7 shrink-0 place-items-center rounded-lg", open ? "bg-highlight text-white" : "bg-surface-2")}><Icon className="size-4" aria-hidden /></span>
         <span className="min-w-0 truncate">
           {editable ? (
-            <button ref={btn} onClick={() => setMenu(!menu)} aria-expanded={menu} title={t("timeline.changeMode")}
+            <button ref={btn} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu} title={t("timeline.changeMode")}
               className="rounded px-0.5 font-medium text-fg underline decoration-border-strong decoration-dotted underline-offset-4 hover:decoration-primary">
               {modeLabel(trip.mode)}
             </button>
@@ -500,12 +501,12 @@ function TripItem({ trip, units, clock, editable, open, onToggle, onHover, stats
           )}
           {" "}· {distance(trip.distance, units)} · {duration(trip.end - trip.start)}
         </span>
-        <Popover anchor={btn} open={menu} onClose={() => setMenu(false)} className="w-48 p-1.5">
-          <p className="px-2.5 pt-1 pb-1.5 text-xs font-semibold tracking-wide text-subtle uppercase">{t("timeline.changeMode")}</p>
+        <Popover menu={t("timeline.changeMode")} anchor={btn} open={menu} onClose={() => setMenu(false)} className="w-48 p-1.5">
+          <p aria-hidden className="px-2.5 pt-1 pb-1.5 text-xs font-semibold tracking-wide text-subtle uppercase">{t("timeline.changeMode")}</p>
           {(Object.keys(modeIcons) as TripMode[]).map((m) => {
             const MIcon = modeIcons[m];
             return (
-              <button key={m} onClick={() => { setMenu(false); setMode.mutate(m); }} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-surface-2", m === trip.mode && "text-primary")}>
+              <button key={m} role="menuitemradio" aria-checked={m === trip.mode} onClick={() => { setMenu(false); setMode.mutate(m); }} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-surface-2", m === trip.mode && "text-primary")}>
                 <MIcon className="size-4" aria-hidden />
                 {modeLabel(m)}
               </button>

@@ -12,6 +12,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "points")
@@ -37,6 +39,7 @@ data class PlaceRow(
     val pause: Boolean = false,   // device-only: don't record while inside (Colota-style pause zone)
     val visits: Int = 0,
     val totalMs: Long = 0,
+    val icon: String = "map-pin", // same names as the web app
 )
 
 /** Corrections made on the device when there is no server: visit names and trip modes, keyed by start. */
@@ -85,6 +88,16 @@ interface PointDao {
     @Query("DELETE FROM points")
     suspend fun deleteAll()
 
+    /** [to] is included. Fixes the server doesn't have yet stay. */
+    @Query("DELETE FROM points WHERE synced = 1 AND ts BETWEEN :from AND :to")
+    suspend fun deleteSynced(from: Long, to: Long)
+
+    @Transaction
+    suspend fun replaceSynced(from: Long, to: Long, with: List<PointRow>) {
+        deleteSynced(from, to)
+        insertAll(with)
+    }
+
     @Query("DELETE FROM points WHERE ts >= :from AND ts < :to")
     suspend fun delete(from: Long, to: Long): Int
 }
@@ -127,13 +140,18 @@ interface EditDao {
     suspend fun delete(start: Long, kind: String)
 }
 
-@Database(entities = [PointRow::class, PlaceRow::class, EditRow::class], version = 1, exportSchema = true)
+@Database(entities = [PointRow::class, PlaceRow::class, EditRow::class], version = 2, exportSchema = true)
 abstract class Db : RoomDatabase() {
     abstract fun points(): PointDao
     abstract fun places(): PlaceDao
     abstract fun edits(): EditDao
 
     companion object {
-        fun open(ctx: Context) = Room.databaseBuilder(ctx, Db::class.java, "geotracker.db").build()
+        fun open(ctx: Context) = Room.databaseBuilder(ctx, Db::class.java, "geotracker.db").addMigrations(PLACE_ICONS).build()
+
+        private val PLACE_ICONS = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) =
+                db.execSQL("ALTER TABLE places ADD COLUMN icon TEXT NOT NULL DEFAULT 'map-pin'")
+        }
     }
 }
