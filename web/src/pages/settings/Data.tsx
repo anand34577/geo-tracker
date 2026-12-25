@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { api, queryClient, refreshLocationData, upload, type DataExport, type Import, type PointStats } from "../../lib/api";
 import { bytes, dateTime, number } from "../../lib/format";
 import { usePrefs } from "../../lib/prefs";
-import { Button, ConfirmDialog, Field, Section, cn, useToast } from "../../components/ui";
+import { Button, ConfirmDialog, Field, Section, cn, useToast, buttonClass } from "../../components/ui";
 import { presetRange, rangeLabel, type Range } from "../../lib/range";
 import { RangePicker, Select } from "../../components/controls";
 
@@ -212,8 +212,8 @@ function ExportSection() {
                 </p>
               </div>
               {e.status === "done" && (
-                <a href={`/api/v1/exports/${e.id}/download`} download>
-                  <Button size="sm" variant="primary" icon={Download} tabIndex={-1}>{t("data.download")}</Button>
+                <a href={`/api/v1/exports/${e.id}/download`} download className={buttonClass("primary", "sm")}>
+                  <Download className="size-4" aria-hidden />{t("data.download")}
                 </a>
               )}
               {e.status !== "running" && (
@@ -242,10 +242,10 @@ function MaintenanceSection() {
     onSuccess: () => toast("success", t("data.rebuildStarted")),
   });
   const del = useMutation({
-    mutationFn: () => api<{ deleted: number }>(`/points?from=${range.from}&to=${range.to}`, { method: "DELETE" }),
+    mutationFn: () => api<{ deleted: number; visits: number }>(`/points?from=${range.from}&to=${range.to}`, { method: "DELETE" }),
     onSuccess: (r) => {
       refreshLocationData();
-      toast("success", t("data.deleted", { count: r.deleted }));
+      toast("success", r.deleted || !r.visits ? t("data.deleted", { count: r.deleted }) : t("data.deletedVisits", { count: r.visits }));
       setConfirm(false);
     },
   });

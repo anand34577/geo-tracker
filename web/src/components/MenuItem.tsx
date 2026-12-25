@@ -10,6 +10,6 @@ export function MenuItem({ icon: Icon, label, onClick, href, download, danger }:
       <span className="truncate">{label}</span>
     </>
   );
-  if (href) return <a href={href} download={download || undefined} {...(!download && { target: "_blank", rel: "noreferrer" })} onClick={onClick} className={className}>{content}</a>;
-  return <button type="button" onClick={onClick} className={className}>{content}</button>;
+  if (href) return <a role="menuitem" href={href} download={download || undefined} {...(!download && { target: "_blank", rel: "noreferrer" })} onClick={onClick} className={className}>{content}</a>;
+  return <button type="button" role="menuitem" onClick={onClick} className={className}>{content}</button>;
 }

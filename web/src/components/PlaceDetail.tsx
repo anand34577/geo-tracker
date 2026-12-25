@@ -38,8 +38,8 @@ export function PlaceDetail({ place, onBack, onEdit, onMove, onDelete }: { place
           <Button variant="ghost" size="sm" icon={ArrowLeft} className="-ml-2" onClick={onBack}>{t("places.all")}</Button>
           <div className="flex">
             <Button variant="ghost" size="icon" className="size-9" onClick={onEdit} aria-label={t("places.edit")} title={t("places.edit")}><Pencil className="size-4" /></Button>
-            <Button ref={menuBtn} variant="ghost" size="icon" className="size-9" aria-expanded={menu} onClick={() => setMenu(!menu)} aria-label={t("places.menu")} title={t("places.menu")}><MoreHorizontal className="size-4" /></Button>
-            <Popover anchor={menuBtn} open={menu} onClose={() => setMenu(false)} align="end" className="w-60 p-1.5">
+            <Button ref={menuBtn} variant="ghost" size="icon" className="size-9" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} aria-label={t("places.menu")} title={t("places.menu")}><MoreHorizontal className="size-4" /></Button>
+            <Popover menu={t("places.menu")} anchor={menuBtn} open={menu} onClose={() => setMenu(false)} align="end" className="w-60 p-1.5">
               <MenuItem icon={Move} label={t("places.move")} onClick={pick(onMove)} />
               <MenuItem icon={Copy} label={t("common.copyCoordinates")} onClick={pick(copy)} />
               <MenuItem icon={ExternalLink} label={t("common.openInOsm")} href={osmUrl(place.lat, place.lon)} onClick={() => setMenu(false)} />

@@ -13,7 +13,7 @@
   --surface-3: #e7e5e4;
   --fg: #1c1917;
   --fg-muted: #57534e;
-  --fg-subtle: #78716c;
+  --fg-subtle: #716a65; /* AA on --surface-2 too */
   --border: #e7e5e4;
   --border-strong: #d6d3d1;
   --danger: #b91c1c;
@@ -27,8 +27,8 @@
   --sh-btn-hover: 0 4px 12px -2px color-mix(in srgb, var(--primary) 45%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.2);
   /* accent (teal default) */
   --highlight: #f97316; /* a selected trip, the playback head */
-  --primary: #0d9488;
-  --primary-hover: #0f766e;
+  --primary: #0f766e; /* dark enough for white text on it and for itself on --primary-subtle (WCAG AA) */
+  --primary-hover: #115e59;
   --primary-fg: #ffffff;
   --primary-subtle: #effcf9;
   /* The sidebar is "ink" in both themes: calm chrome, content stays the focus. */
@@ -38,6 +38,7 @@
   --side-hover: #1b2025;
   --side-active: #232a31;
   --side-border: #1f252b;
+  --side-accent: color-mix(in srgb, var(--primary) 55%, white); /* the accent, light enough on the dark sidebar */
   color-scheme: light;
 }
 
@@ -67,6 +68,7 @@
   --side-hover: #151a1e;
   --side-active: #1c2328;
   --side-border: #161b1f;
+  --side-accent: var(--primary);
   color-scheme: dark;
 }
 
@@ -113,6 +115,7 @@
   --color-side-hover: var(--side-hover);
   --color-side-active: var(--side-active);
   --color-side-border: var(--side-border);
+  --color-side-accent: var(--side-accent);
 }
 
 @layer base {
@@ -184,6 +187,8 @@
 .gt-place-names .gt-place-name, .gt-place:hover .gt-place-name, .gt-place:focus-visible .gt-place-name, .gt-place-active .gt-place-name { opacity: 1; }
 
 /* Spotlight pin on the map (e.g. where a photo was taken). */
+/* A family member's avatar stands above their position, so your own dot stays visible when you're together. */
+.gt-person::after { content: ""; position: absolute; bottom: -8px; left: 50%; margin-left: -5px; border: 5px solid transparent; border-top-color: #fff; border-bottom: 0; }
 .gt-pin { display: block; width: 64px; height: 84px; cursor: pointer; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35)); animation: gt-pin-drop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
 .gt-pin-head { position: absolute; top: 0; left: 0; width: 64px; height: 64px; border-radius: 9999px; border: 4px solid #fff; background: var(--primary) center / cover no-repeat; box-shadow: 0 0 0 3px var(--primary); }
 .gt-pin::after { content: ""; position: absolute; top: 60px; left: 26px; width: 12px; height: 12px; background: #fff; border: 3px solid var(--primary); border-top: 0; border-left: 0; transform: rotate(45deg); }

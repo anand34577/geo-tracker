@@ -15,7 +15,7 @@ import { RangePicker } from "../components/controls";
 import { Playback } from "../components/Playback";
 import { Insights } from "../components/VizPanel";
 import { AddressSearch } from "../components/AddressSearch";
-import { Avatar, Button, Skeleton, cn, useToast } from "../components/ui";
+import { Avatar, Button, Skeleton, cn, useToast, LoadFailed, buttonClass } from "../components/ui";
 
 /** Height (px) of playback + summary card on phones once loaded; the map may be fitted while they are still skeletons. */
 const CARDS_MIN = 340;
@@ -146,6 +146,7 @@ export default function MapPage() {
       <div className="absolute top-3 right-16 left-3 z-20 flex flex-col gap-2 md:right-auto md:w-[22rem]">
         <AddressSearch onPick={(h) => setFocus({ lon: h.lon, lat: h.lat, zoom: 16, key: Date.now() })} />
         <RangePicker label={t("range.label")} value={range} onChange={(r) => { setRange(r); setPicked(null); }} marked={marked} onMonthChange={setMonth} className="shadow-pop" />
+        {points.isError && <div className="-m-3"><LoadFailed onRetry={() => points.refetch()} /></div>}
       </div>
 
       {/* Phones: playback stacks above the card in one column; md+: `contents` lets each float on its own. */}
@@ -194,8 +195,8 @@ export default function MapPage() {
                     ))}
                   </ol>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <Link to="/settings/devices"><Button variant="primary" size="sm" icon={Smartphone} tabIndex={-1}>{t("map.connectPhone")}</Button></Link>
-                    <Link to="/settings/data"><Button size="sm" icon={Upload} tabIndex={-1}>{t("map.importHistory")}</Button></Link>
+                    <Link to="/settings/devices" className={buttonClass("primary", "sm")}><Smartphone className="size-4" aria-hidden />{t("map.connectPhone")}</Link>
+                    <Link to="/settings/data" className={buttonClass("secondary", "sm")}><Upload className="size-4" aria-hidden />{t("map.importHistory")}</Link>
                   </div>
                 </div>
               ) : (

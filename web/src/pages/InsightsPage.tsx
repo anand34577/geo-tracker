@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { addDays, endOfMonth, endOfYear, format, parseISO, startOfDay, startOfWeek, subDays } from "date-fns";
@@ -275,7 +275,7 @@ function Bars({ daily, range, units }: { daily: Insights["daily"]; range: Range;
   );
 }
 
-/** A year of tracked days, GitHub-style. Click a day to open it. */
+/** A year of tracked days, GitHub-style. Click a day to open it; arrow keys move between tracked days. */
 function ActivityGrid() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -290,24 +290,41 @@ function ActivityGrid() {
   }
   const level = (n: number) => (n ? Math.min(4, 1 + Math.floor((Math.log(n) / Math.log(max + 1)) * 4)) : 0);
   const shades = ["bg-surface-2", "bg-primary/25", "bg-primary/45", "bg-primary/70", "bg-primary"];
+  const scroller = useRef<HTMLDivElement>(null);
+  // A year is wider than most screens: start at today, not a year ago.
+  useEffect(() => { scroller.current?.scrollTo({ left: scroller.current.scrollWidth }); }, []);
+  // One tab stop for the whole grid (the latest tracked day), not one per day.
+  const tracked = Object.keys(days).filter((k) => days[k] > 0 && k >= format(start, "yyyy-MM-dd") && k <= format(end, "yyyy-MM-dd")).sort();
+  const [current, setCurrent] = useState<string | null>(null);
+  const stop = current && days[current] ? current : tracked.at(-1);
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, day: Date) => {
+    const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key];
+    let to = e.key === "Home" ? tracked[0] : e.key === "End" ? tracked.at(-1) : undefined;
+    if (step) for (let d = addDays(day, step); !to && d >= start && d <= end; d = addDays(d, step)) if (days[format(d, "yyyy-MM-dd")]) to = format(d, "yyyy-MM-dd");
+    if (!step && !to) return;
+    e.preventDefault();
+    if (!to) return;
+    setCurrent(to);
+    scroller.current?.querySelector<HTMLElement>(`[data-day="${to}"]`)?.focus();
+  };
   return (
     <div>
-      <div className="overflow-x-auto pb-2">
-        <div className="flex w-max gap-[3px]" role="grid" aria-label={t("insights.activity")}>
+      <div ref={scroller} className="overflow-x-auto pb-2">
+        <div className="flex w-max" role="grid" aria-label={t("insights.activity")}>
           {weeks.map((w, i) => (
-            <div key={i} className="flex flex-col gap-[3px]" role="row">
+            <div key={i} className="flex flex-col" role="row">
               {w.map((d) => {
                 const k = format(d, "yyyy-MM-dd");
                 const n = days[k] ?? 0;
-                return (
-                  <button
-                    key={k}
-                    role="gridcell"
-                    title={`${longDate(d)}: ${n ? t("insights.pointsCount", { count: n }) : t("insights.noData")}`}
-                    aria-label={`${longDate(d)}: ${n ? t("insights.pointsCount", { count: n }) : t("insights.noData")}`}
-                    onClick={() => n && navigate(`/timeline/${k}`)}
-                    className={cn("size-3 rounded-[3px] transition-transform hover:scale-125", shades[level(n)], !n && "cursor-default")}
-                  />
+                const label = `${longDate(d)}: ${n ? t("insights.pointsCount", { count: n }) : t("insights.noData")}`;
+                // The cell is big enough to tap (24 px); the square inside leaves the gaps.
+                const square = <span className={cn("size-5 rounded-[4px] transition-transform", shades[level(n)], !!n && "group-hover:scale-110")} />;
+                const cell = "grid size-6 place-items-center";
+                return n ? (
+                  <button key={k} type="button" role="gridcell" data-day={k} tabIndex={k === stop ? 0 : -1} title={label} aria-label={label}
+                    onClick={() => navigate(`/timeline/${k}`)} onFocus={() => setCurrent(k)} onKeyDown={(e) => onKey(e, d)} className={cn(cell, "group")}>{square}</button>
+                ) : (
+                  <div key={k} role="gridcell" title={label} aria-label={label} className={cell}>{square}</div>
                 );
               })}
             </div>
