@@ -34,7 +34,7 @@ Messages, webhook bodies and webhook URLs can contain placeholders that are fill
 | `{{place}}` | Home |
 | `{{verb}}` | `arrived at` or `left` |
 | `{{event}}` | `arrive` or `leave` |
-| `{{time}}`, `{{date}}` | `18:42`, `2026-10-02` (server time zone) |
+| `{{time}}`, `{{date}}` | `18:42`, `2026-10-02` (your time zone, as your browser last reported it; the server's until you first open the web app) |
 | `{{lat}}`, `{{lon}}` | `52.520000`, `13.400000` |
 | `{{map_url}}` | link to the position on OpenStreetMap |
 
@@ -73,7 +73,7 @@ Webhook action, trigger *I leave* at Home, address of your garage controller or 
 
 ## Avoiding noise
 
-- **Wait at least** (default 5 minutes) stops the same event firing again and again when GPS wobbles at the edge of a place. An arrival is never swallowed just because you left a moment before.
+- **Wait at least** (default 5 minutes) stops the same event firing again and again when GPS wobbles at the edge of a place. Arriving and leaving are counted separately, so an arrival is never swallowed just because you left a moment before.
 - GeoTracker ignores low-accuracy fixes and old batch uploads, and needs one position before the place to know you were really outside.
 - Automations are limited to 60 runs per hour per person, and tests to 20 per ten minutes.
 - Use a slightly larger place radius (100 m or more) for reliable arrival detection.

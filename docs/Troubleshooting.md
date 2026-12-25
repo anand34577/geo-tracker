@@ -29,7 +29,7 @@ Raise detail with `GT_LOG_LEVEL=debug`. Check health with `curl http://127.0.0.1
 | Phone can't connect at all | Open `GT_BASE_URL` in the phone's browser. It must load over valid HTTPS (iOS apps refuse anything else). A VPN-only setup needs the VPN on. |
 | "Waiting for first location" forever | Force a send in the app (OwnTracks: the upload button). Check the logs for `/ingest/` requests. |
 | Points arrive in bursts, or stop overnight | Android is stopping the app: exclude it from battery optimisation ([dontkillmyapp.com](https://dontkillmyapp.com)). On iOS allow location *Always*. |
-| Points appear at the wrong time | Check the phone's clock and timezone. Points from a clock before 1990 are rejected. |
+| Points appear at the wrong time | Check the phone's clock and timezone. Points from before 1990 or more than an hour in the future are rejected. |
 
 ## Using it
 

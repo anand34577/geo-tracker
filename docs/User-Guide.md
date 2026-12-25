@@ -9,7 +9,7 @@
 - **Notes:** the **⋯** menu on a visit also lets you **add a note**. Only you can see it, even when you share your timeline, and `Ctrl/Cmd + K` finds it.
 - **More for a day or period:** the **⋯** menu next to the date shares it as a link, downloads it as GPX or deletes its location data. When you were tracking on the same date in earlier years, **On this day** shows where you were.
 - **Insights:** distance, time moving, places and countries over any period, with a year heatmap of tracked days. Distance, time and places are compared with the period before. Click a place, country or city to open it on the map or the last day you were there.
-- **Monthly recap:** Insights → *Monthly recap* shows a month in review: totals compared with the month before, a map of everywhere you went, highlights (favourite place, busiest day, longest trip) and the places, towns and countries that were **new** that month. With notifications set up, a short recap also arrives on the 1st of each month (Settings → Notifications → *Monthly recap*).
+- **Monthly recap:** Insights → *Monthly recap* shows a month in review: totals compared with the month before, a map of everywhere you went, highlights (favourite place, busiest day, longest trip) and the places, towns and countries that were **new** that month. With notifications set up, a short recap also arrives on the 1st of each month (or up to a week later if the server was off) (Settings → Notifications → *Monthly recap*).
 - **Places:** name the places that matter (home, work, school). Your timeline becomes easier to read and arrival alerts become possible. Open a place to see how often and on which weekdays you go, every visit, and to **move** its pin or change it.
 - **Search:** `Ctrl/Cmd + K` jumps to any page, place, person, or a date like `2024-07-15`. It also searches your history: ask *"when was I last at the office?"* (or just type *office*) to see when you were last there and how often, and press Enter to open that day.
 - **Keyboard:** press `?` to see all shortcuts, such as `G` then `T` for the timeline.
@@ -68,8 +68,8 @@ The app opens offline; your data loads when you're back online. Location data is
 
 ## Privacy and security
 
-- **Privacy zones:** mark a place as a *Privacy zone* (Places → edit). While you're inside it, family members and share links don't see your position, path, visits or arrive/leave alerts there. You still see everything yourself.
-- **Data retention:** Settings → Import & export → keep raw points for 30 days to 5 years. Visits and trips stay. Shortening the period asks for confirmation, because older points are deleted for good.
+- **Privacy zones:** mark a place as a *Privacy zone* (Places → edit). While you're inside it, family members and share links don't see your position, path, visits or arrive/leave alerts there. That includes visits you assigned to the place by hand. You still see everything yourself.
+- **Data retention:** Settings → Import & export → keep raw points for 30 days to 5 years. Visits and trips stay, also when you rebuild the timeline or import older files. Shortening the period asks for confirmation, because older points are deleted for good.
 - **Two-factor sign-in:** Settings → Profile → *Set up two-factor sign-in*. Signing in then also asks for a code from an authenticator app on your phone. Keep the recovery codes: each signs you in once if you lose the phone. Without them an admin can turn it off for you (Admin → Users → Edit). Single sign-on users set this up with their provider instead.
 - **Signed-in devices:** Settings → Profile lists every browser you're signed in on; sign out any of them. Changing your password signs out all other sessions.
 - **Audit log:** admins see sign-ins and sensitive changes for one year (Admin → Audit log). Coordinates are never logged.
