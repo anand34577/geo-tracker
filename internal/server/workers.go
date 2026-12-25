@@ -109,11 +109,6 @@ func (s *Server) rebuild(ctx context.Context, userID, dirtyFrom int64) error {
 	if err != nil {
 		return err
 	}
-	// Never replace history older than the oldest raw point: retention deletes points but keeps
-	// the visits derived from them, and a rebuild cannot recreate those.
-	if st, err := s.db.PointStats(ctx, userID); err == nil && st.First != nil && start < *st.First {
-		start = *st.First
-	}
 	b := timeline.New(timeline.Default)
 	err = s.db.ForEachPoint(ctx, userID, start, math.MaxInt64, 0, func(p geo.Point) error {
 		b.Add(p)
@@ -123,7 +118,7 @@ func (s *Server) rebuild(ctx context.Context, userID, dirtyFrom int64) error {
 		return err
 	}
 	b.Finish()
-	return s.db.ReplaceTimeline(ctx, userID, start, b.Visits, b.Trips)
+	return s.db.RebuildTimeline(ctx, userID, start, b.Visits, b.Trips)
 }
 
 // geocodeVisits names visits from the shared cache first, then the configured provider
@@ -206,7 +201,7 @@ func (s *Server) runImport(ctx context.Context, imp *store.Import) {
 	existing, _ := s.db.Places(ctx, imp.UserID)
 	start := time.Now()
 	batch := make([]geo.Point, 0, 5000)
-	total := 0
+	total, places := 0, 0
 	flush := func() error {
 		n, err := s.db.InsertPoints(ctx, imp.UserID, 0, imp.ID, batch)
 		imp.Added += n
@@ -234,6 +229,7 @@ func (s *Server) runImport(ctx context.Context, imp *store.Import) {
 			return nil
 		},
 		Place: func(p transfer.Place) error {
+			places++
 			// Re-importing an archive (or resuming an interrupted import) must not duplicate places.
 			if samePlace(existing, p) != nil {
 				return nil
@@ -258,6 +254,16 @@ func (s *Server) runImport(ctx context.Context, imp *store.Import) {
 	}
 	if errors.Is(err, context.Canceled) {
 		return // shutting down; RequeueImports resumes it on next start
+	}
+	if total == 0 && places == 0 {
+		switch {
+		case err == nil && imp.Rejected > 0:
+			err = errors.New("none of the locations in this file have a usable position and time")
+		case err == nil:
+			err = errors.New("no locations with a time were found in this file")
+		case transfer.IsUnreadable(err):
+			err = fmt.Errorf("this isn't a supported location file, or it is damaged (%w)", err)
+		}
 	}
 	imp.Format, imp.Status = format, "done"
 	if err != nil {

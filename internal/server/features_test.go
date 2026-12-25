@@ -451,7 +451,7 @@ func TestSessionsAuditRetentionTripMode(t *testing.T) {
 	}
 
 	// Trip mode correction survives recomputation (matched by start time).
-	db.ReplaceTimeline(ctx, u.ID, 0, nil, []timeline.Trip{{Start: 1_000_000, End: 2_000_000, Distance: 900, Mode: "cycle"}})
+	seedTimeline(t, db, u.ID, nil, []timeline.Trip{{Start: 1_000_000, End: 2_000_000, Distance: 900, Mode: "cycle"}})
 	do(t, "PUT", ts.URL+"/api/v1/trips/mode", tok, `{"start":1030000,"mode":"walk"}`)
 	if _, trips, _ := db.Timeline(ctx, u.ID, 0, 3_000_000); len(trips) != 1 || trips[0].Mode != "walk" || !trips[0].Corrected {
 		t.Fatalf("trips = %+v", trips)

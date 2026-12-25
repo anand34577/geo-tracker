@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"geotracker/internal/geo"
 	"geotracker/internal/store"
+	"geotracker/internal/timeline"
 )
 
 // Family groups: people who share their location with each other. Consent-first (ADR-015):
@@ -136,7 +138,8 @@ func (s *Server) inviteMember(w http.ResponseWriter, r *http.Request, u *store.U
 
 // updateMySharing accepts an invitation and/or changes what the caller shares with a group.
 func (s *Server) updateMySharing(w http.ResponseWriter, r *http.Request, u *store.User) {
-	if _, ok := s.requireMember(w, r, u, false); !ok {
+	cur, ok := s.requireMember(w, r, u, false)
+	if !ok {
 		return
 	}
 	var m store.Member
@@ -149,8 +152,13 @@ func (s *Server) updateMySharing(w http.ResponseWriter, r *http.Request, u *stor
 		fail(w, http.StatusBadRequest, "history must be none, 1, 7, 30 or 365 days, or all")
 		return
 	}
-	if m.Precision != "approx" {
-		m.Precision = "exact"
+	switch m.Precision {
+	case "exact", "approx":
+	case "": // not mentioned: never make someone more precise than they chose
+		m.Precision = cur.Precision
+	default:
+		fail(w, http.StatusBadRequest, "precision must be exact or approx")
+		return
 	}
 	if m.PausedUntil != nil && *m.PausedUntil <= time.Now().UnixMilli() {
 		m.PausedUntil = nil
@@ -228,21 +236,29 @@ func (s *Server) family(w http.ResponseWriter, r *http.Request, u *store.User) {
 			from := acc.From
 			fp.HistoryFrom = &from
 		}
-		zones, err := s.privateZones(r.Context(), m.UserID)
-		if err != nil {
-			internal(w, r, err)
-			return
-		}
 		if acc.Live {
-			if p, err := s.db.LatestPoint(r.Context(), m.UserID); err == nil && p != nil && matchPlace(zones, p.Lat, p.Lon) == nil {
+			p, err := s.db.LatestPoint(r.Context(), m.UserID)
+			if err != nil {
+				internal(w, r, err)
+				return
+			}
+			var v view
+			hide := p == nil
+			if p != nil {
+				if v, hide, err = s.hiddenNow(r.Context(), m.UserID, *p); err != nil {
+					internal(w, r, err)
+					return
+				}
+			}
+			if !hide {
 				fp.Point = maskPoint(*p, acc.Approx)
 				// Where they are now: their latest visit if it is still going on.
 				if vs, _, err := s.db.Timeline(r.Context(), m.UserID, now-6*3_600_000, now); err == nil && len(vs) > 0 {
 					// A visit inside a privacy zone must not be named just because they left it minutes ago.
-					if v := vs[len(vs)-1]; p.TS-v.End < 15*60_000 && matchPlace(zones, v.Lat, v.Lon) == nil {
-						fp.Place = v.Name
+					if x := vs[len(vs)-1]; p.TS-x.End < 15*60_000 && !v.hiddenVisit(x) {
+						fp.Place = x.Name
 						if acc.Approx {
-							fp.Place = v.City
+							fp.Place = x.City
 						}
 					}
 				}
@@ -265,11 +281,113 @@ func maskPoint(p geo.Point, approx bool) *geo.Point {
 type view struct {
 	id, from, to int64
 	approx       bool
-	zones        []store.Place // the subject's privacy zones; nil when viewing yourself
+	since        int64            // start of the history they share; 0 when viewing yourself
+	zones        []store.Place    // the subject's privacy zones; nil when viewing yourself
+	pinned       []store.VisitRow // visits the subject said were at a private place, wherever the fixes were
 }
 
 // hidden reports whether a position falls in one of the subject's privacy zones.
 func (v view) hidden(lat, lon float64) bool { return matchPlace(v.zones, lat, lon) != nil }
+
+// hiddenPoint also hides fixes recorded during a visit the subject assigned to a private place.
+func (v view) hiddenPoint(p geo.Point) bool {
+	for _, x := range v.pinned {
+		if p.TS >= x.Start && p.TS <= x.End {
+			return true
+		}
+	}
+	return v.hidden(p.Lat, p.Lon)
+}
+
+func (v view) hiddenVisit(x store.VisitRow) bool {
+	return v.pinnedPrivate(x) || v.hidden(x.Lat, x.Lon)
+}
+
+func (v view) pinnedPrivate(x store.VisitRow) bool {
+	return x.PinnedPlace != 0 && slices.ContainsFunc(v.zones, func(z store.Place) bool { return z.ID == x.PinnedPlace })
+}
+
+// zoneSlack: a trip starting or ending this close to a visit belongs to it.
+const zoneSlack = 2 * 60_000
+
+// othersView prepares what someone else may see of a person's data in [from, to].
+func (s *Server) othersView(ctx context.Context, userID, from, to int64, approx bool) (view, error) {
+	v := view{id: userID, from: from, to: to, since: max(from, 1), approx: approx}
+	var err error
+	if v.zones, err = s.privateZones(ctx, userID); err != nil || len(v.zones) == 0 {
+		return v, err
+	}
+	visits, err := s.allVisits(ctx, userID, from, to)
+	if err != nil {
+		return v, err
+	}
+	for _, x := range visits {
+		if v.pinnedPrivate(x) {
+			v.pinned = append(v.pinned, x)
+		}
+	}
+	return v, nil
+}
+
+// allVisits includes the visits the person removed from their timeline.
+func (s *Server) allVisits(ctx context.Context, userID, from, to int64) ([]store.VisitRow, error) {
+	visits, _, err := s.db.Timeline(ctx, userID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := s.db.RemovedVisits(ctx, userID, from, to)
+	return append(visits, removed...), err
+}
+
+// timeline returns the visits and trips v may show: nothing from privacy zones, nor the trips
+// that would tell when the person left or arrived there, and no times before the shared history.
+func (s *Server) timeline(ctx context.Context, v view) ([]store.VisitRow, []store.TripRow, error) {
+	visits, trips, err := s.db.Timeline(ctx, v.id, v.from, v.to)
+	if err != nil || v.since == 0 {
+		return visits, trips, err
+	}
+	if len(v.zones) > 0 && len(trips) > 0 {
+		// The visit at either end of a trip can lie outside the requested period.
+		a, b := v.from, v.to
+		for _, t := range trips {
+			a, b = min(a, t.Start-zoneSlack), max(b, t.End+zoneSlack)
+		}
+		around, err := s.allVisits(ctx, v.id, a, b)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, x := range around {
+			if v.hiddenVisit(x) {
+				trips = slices.DeleteFunc(trips, func(t store.TripRow) bool {
+					return t.Start <= x.End+zoneSlack && t.End >= x.Start-zoneSlack
+				})
+			}
+		}
+	}
+	visits = slices.DeleteFunc(visits, v.hiddenVisit)
+	for i := range visits {
+		visits[i].Start = max(visits[i].Start, v.since)
+	}
+	for i := range trips {
+		trips[i].Start = max(trips[i].Start, v.since)
+	}
+	return visits, trips, nil
+}
+
+// hiddenNow reports whether a person's newest fix must stay private. Their timeline may be a few
+// seconds behind it, so near a visit at a private place counts as still being there.
+func (s *Server) hiddenNow(ctx context.Context, userID int64, p geo.Point) (view, bool, error) {
+	v, err := s.othersView(ctx, userID, p.TS-6*3_600_000, p.TS, false)
+	if err != nil || v.hiddenPoint(p) {
+		return v, true, err
+	}
+	for _, x := range v.pinned {
+		if geo.Distance(x.Lat, x.Lon, p.Lat, p.Lon) <= 2*timeline.Default.StayRadius {
+			return v, true, nil
+		}
+	}
+	return v, false, nil
+}
 
 // privateZones lists a person's privacy zones: their location inside them is never shown
 // to anyone else (spec §13.2).
@@ -304,12 +422,13 @@ func (s *Server) subject(w http.ResponseWriter, r *http.Request, u *store.User, 
 		fail(w, http.StatusForbidden, "this person doesn't share their history with you")
 		return view{}, false
 	}
-	zones, err := s.privateZones(r.Context(), id)
+	v, err := s.othersView(r.Context(), id, max(from, acc.From), to, acc.Approx)
 	if err != nil {
 		internal(w, r, err)
 		return view{}, false
 	}
-	return view{id: id, from: max(from, acc.From), to: to, approx: acc.Approx, zones: zones}, true
+	v.since = max(acc.From, 1)
+	return v, true
 }
 
 // ── Alerts about family members ──────────────────────────────
@@ -368,7 +487,7 @@ func (s *Server) checkFamilyAlerts(ctx context.Context, subject *store.User, dev
 		return
 	}
 	// Inside a privacy zone nobody learns anything, not even "left School".
-	if zones, err := s.privateZones(ctx, subject.ID); err != nil || matchPlace(zones, p.Lat, p.Lon) != nil {
+	if _, hide, err := s.hiddenNow(ctx, subject.ID, p); err != nil || hide {
 		return
 	}
 	margin := 25.0

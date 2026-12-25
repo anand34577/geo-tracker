@@ -398,11 +398,11 @@ func healthOf(prev *store.DeviceFix, fixes []store.DeviceFix, now int64) ([]quie
 
 // ── Monthly recap notification ───────────────────────────────
 
-// sendMonthlyRecaps sends last month's recap once, early on the 1st (server time), to everyone
-// who has the "monthly_recap" event on and a channel set up.
+// sendMonthlyRecaps sends last month's recap once, on the morning of the 1st (server time), to everyone
+// who has the "monthly_recap" event on and a channel set up. A server that was off then catches up.
 func (s *Server) sendMonthlyRecaps(ctx context.Context) {
 	t := time.Now()
-	if t.Day() != 1 || t.Hour() < 8 {
+	if !recapDue(t) {
 		return
 	}
 	month := t.AddDate(0, -1, 0).Format("2006-01")
@@ -417,13 +417,18 @@ func (s *Server) sendMonthlyRecaps(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	start := time.Date(t.Year(), t.Month()-1, 1, 0, 0, 0, 0, t.Location())
-	end := start.AddDate(0, 1, 0)
 	for uid, raw := range users {
 		if !parsePrefs(raw).Events["monthly_recap"] {
 			continue
 		}
-		ins, err := s.computeInsights(ctx, uid, start.UnixMilli(), end.UnixMilli()-1, t.Location(), true)
+		u, err := s.db.UserByID(ctx, uid)
+		if err != nil {
+			continue
+		}
+		loc := userLocation(u)
+		start := time.Date(t.Year(), t.Month()-1, 1, 0, 0, 0, 0, loc)
+		end := start.AddDate(0, 1, 0)
+		ins, err := s.computeInsights(ctx, uid, start.UnixMilli(), end.UnixMilli()-1, loc, true)
 		if err != nil {
 			slog.Warn("monthly recap", "user", uid, "err", err)
 			continue
@@ -431,16 +436,15 @@ func (s *Server) sendMonthlyRecaps(ctx context.Context) {
 		if ins.DaysTracked == 0 {
 			continue
 		}
-		imperial := false
-		if u, err := s.db.UserByID(ctx, uid); err == nil {
-			var prefs struct{ Units string }
-			json.Unmarshal(u.Prefs, &prefs)
-			imperial = prefs.Units == "imperial"
-		}
-		title, body := recapText(start, ins, s.cfg.BaseURL, imperial)
+		var prefs struct{ Units string }
+		json.Unmarshal(u.Prefs, &prefs)
+		title, body := recapText(start, ins, s.cfg.BaseURL, prefs.Units == "imperial")
 		s.notifyUser(uid, "monthly_recap", title, body)
 	}
 }
+
+// recapDue: from 08:00 on the 1st, and for a week after in case the server was off.
+func recapDue(t time.Time) bool { return t.Day() <= 7 && (t.Day() > 1 || t.Hour() >= 8) }
 
 // plural writes a count with its noun: "1 place", "3 places".
 func plural(n int, one, many string) string {

@@ -75,13 +75,11 @@ func TestPlaceVisitsMemoriesAndRemoved(t *testing.T) {
 
 	noon := time.Date(2025, 7, 10, 12, 0, 0, 0, time.UTC)
 	at := func(years int) int64 { return noon.AddDate(-years, 0, 0).UnixMilli() }
-	if err := db.ReplaceTimeline(ctx, u.ID, 0, []timeline.Visit{
+	seedTimeline(t, db, u.ID, []timeline.Visit{
 		{Start: at(2), End: at(2) + 3*testHour, Lat: 52.52, Lon: 13.40},
 		{Start: at(1), End: at(1) + testHour, Lat: 52.52, Lon: 13.40},
 		{Start: at(1) + 2*testHour, End: at(1) + 4*testHour, Lat: 48.1, Lon: 11.5},
-	}, []timeline.Trip{{Start: at(1) + testHour, End: at(1) + 2*testHour, Distance: 5000, Mode: "drive"}}); err != nil {
-		t.Fatal(err)
-	}
+	}, []timeline.Trip{{Start: at(1) + testHour, End: at(1) + 2*testHour, Distance: 5000, Mode: "drive"}})
 
 	var spans [][2]int64
 	if code, _ := httpGet(t, fmt.Sprintf("%s/api/v1/places/%d/visits", ts.URL, home.ID), tok, &spans); code != 200 || len(spans) != 2 || spans[0][0] != at(1) {

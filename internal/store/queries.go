@@ -351,13 +351,28 @@ func (s *Store) InsertPoints(ctx context.Context, userID, deviceID, importID int
 	added := 0
 	minTS := int64(math.MaxInt64)
 	for _, p := range pts {
-		res, err := stmt.ExecContext(ctx, userID, nullID(deviceID), nullID(importID), p.TS, p.Lat, p.Lon, p.Accuracy, p.Altitude, p.Speed, p.Bearing, p.Battery)
-		if err != nil {
-			return 0, err
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			added++
-			minTS = min(minTS, p.TS)
+		p.Clean()
+		for {
+			res, err := stmt.ExecContext(ctx, userID, nullID(deviceID), nullID(importID), p.TS, p.Lat, p.Lon, p.Accuracy, p.Altitude, p.Speed, p.Bearing, p.Battery)
+			if err != nil {
+				return 0, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				added++
+				minTS = min(minTS, p.TS)
+				break
+			}
+			if deviceID == 0 {
+				break
+			}
+			other, err := otherDevicesFix(ctx, tx, userID, deviceID, p)
+			if err != nil {
+				return 0, err
+			}
+			if !other {
+				break
+			}
+			p.TS++ // GPS time comes in whole seconds, so two phones do collide: keep both
 		}
 	}
 	if added > 0 {
@@ -366,6 +381,18 @@ func (s *Store) InsertPoints(ctx context.Context, userID, deviceID, importID int
 		}
 	}
 	return added, tx.Commit()
+}
+
+// otherDevicesFix reports whether the point stored at p's time came from another device somewhere else.
+// The same place means a repeat, or two apps on one phone reporting one fix.
+func otherDevicesFix(ctx context.Context, tx *sql.Tx, userID, deviceID int64, p geo.Point) (bool, error) {
+	var device sql.NullInt64
+	var lat, lon float64
+	err := tx.QueryRowContext(ctx, `SELECT device_id, lat, lon FROM points WHERE user_id = ? AND ts = ?`, userID, p.TS).Scan(&device, &lat, &lon)
+	if err != nil {
+		return false, err
+	}
+	return device.Valid && device.Int64 != deviceID && geo.Distance(lat, lon, p.Lat, p.Lon) > 50, nil
 }
 
 type execer interface {
@@ -405,6 +432,7 @@ func (s *Store) ForEachPoint(ctx context.Context, userID, from, to int64, maxAcc
 		if err := rows.Scan(&p.TS, &p.Lat, &p.Lon, &p.Accuracy, &p.Altitude, &p.Speed, &p.Bearing, &p.Battery); err != nil {
 			return err
 		}
+		p.Clean() // older versions stored what the file said
 		if err := fn(p); err != nil {
 			return err
 		}
@@ -422,14 +450,17 @@ func (s *Store) CountPoints(ctx context.Context, userID, from, to int64, maxAcc 
 	return
 }
 
+// LatestPoint is where a person is now. A fix from a clock running ahead waits until its time comes;
+// otherwise it would hide every correct one until then.
 func (s *Store) LatestPoint(ctx context.Context, userID int64) (*geo.Point, error) {
 	var p geo.Point
 	err := s.R.QueryRowContext(ctx, `SELECT ts, lat, lon, accuracy, altitude, speed, bearing, battery FROM points
-		WHERE user_id = ? ORDER BY ts DESC LIMIT 1`, userID).
+		WHERE user_id = ? AND ts <= ? ORDER BY ts DESC LIMIT 1`, userID, now()+5*60_000).
 		Scan(&p.TS, &p.Lat, &p.Lon, &p.Accuracy, &p.Altitude, &p.Speed, &p.Bearing, &p.Battery)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	p.Clean()
 	return &p, err
 }
 
@@ -447,18 +478,6 @@ func (s *Store) PointStats(ctx context.Context, userID int64) (st PointStats, er
 // beforeDeleted is where a rebuild must start after deleting points from ts on: at the visit
 // before them, which may now last longer, not at the one that is going away.
 func beforeDeleted(ts int64) int64 { return max(ts-1, 0) }
-
-func (s *Store) DeletePoints(ctx context.Context, userID, from, to int64) (int64, error) {
-	res, err := s.W.ExecContext(ctx, `DELETE FROM points WHERE user_id = ? AND ts BETWEEN ? AND ?`, userID, from, to)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		err = markDirty(ctx, s.W, userID, beforeDeleted(from))
-	}
-	return n, err
-}
 
 // ── Timeline (derived) ───────────────────────────────────────
 
@@ -499,42 +518,6 @@ func (s *Store) WindowStart(ctx context.Context, userID, dirtyFrom int64) (int64
 	var start sql.NullInt64
 	err := s.R.QueryRowContext(ctx, `SELECT MAX(start_ts) FROM visits WHERE user_id = ? AND start_ts <= ?`, userID, dirtyFrom).Scan(&start)
 	return start.Int64, err
-}
-
-// ReplaceTimeline swaps all derived visits/trips from `from` onward in one transaction.
-func (s *Store) ReplaceTimeline(ctx context.Context, userID, from int64, visits []timeline.Visit, trips []timeline.Trip) error {
-	tx, err := s.W.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM visits WHERE user_id = ? AND start_ts >= ?`, userID, from); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM trips WHERE user_id = ? AND start_ts >= ?`, userID, from); err != nil {
-		return err
-	}
-	vs, err := tx.PrepareContext(ctx, `INSERT INTO visits (user_id, start_ts, end_ts, lat, lon, radius_m, points) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer vs.Close()
-	for _, v := range visits {
-		if _, err := vs.ExecContext(ctx, userID, v.Start, v.End, v.Lat, v.Lon, v.Radius, v.Points); err != nil {
-			return err
-		}
-	}
-	ts, err := tx.PrepareContext(ctx, `INSERT INTO trips (user_id, start_ts, end_ts, distance_m, mode, confidence) VALUES (?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer ts.Close()
-	for _, t := range trips {
-		if _, err := ts.ExecContext(ctx, userID, t.Start, t.End, t.Distance, t.Mode, t.Confidence); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
 }
 
 type VisitRow struct {
@@ -837,9 +820,17 @@ func (s *Store) DeleteImport(ctx context.Context, userID, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	var minTS sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT MIN(ts) FROM points WHERE import_id = ? AND user_id = ?`, id, userID).Scan(&minTS); err != nil {
+	var minTS, maxTS sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(ts), MAX(ts) FROM points WHERE import_id = ? AND user_id = ?`, id, userID).Scan(&minTS, &maxTS); err != nil {
 		return err
+	}
+	if minTS.Valid {
+		if _, err := dropRebuildable(ctx, tx, userID, minTS.Int64, maxTS.Int64); err != nil {
+			return err
+		}
+		if err := noteDeleted(ctx, tx, `import_id = ? AND user_id = ?`, id, userID); err != nil {
+			return err
+		}
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM imports WHERE id = ? AND user_id = ? AND status != 'running'`, id, userID)
 	if err != nil {
@@ -849,7 +840,7 @@ func (s *Store) DeleteImport(ctx context.Context, userID, id int64) error {
 		return ErrNotFound
 	}
 	if minTS.Valid {
-		if err := markDirty(ctx, tx, userID, minTS.Int64); err != nil {
+		if err := markDirty(ctx, tx, userID, beforeDeleted(minTS.Int64)); err != nil {
 			return err
 		}
 	}
@@ -911,6 +902,9 @@ func (s *Store) Settings(ctx context.Context) (map[string]string, error) {
 			return nil, err
 		}
 		if _, known := DefaultSettings[k]; known {
+			if SecretSettings[k] {
+				v = s.unsealOr(v, "")
+			}
 			out[k] = v
 		}
 	}
@@ -924,6 +918,9 @@ func (s *Store) SetSettings(ctx context.Context, kv map[string]string) error {
 	}
 	defer tx.Rollback()
 	for k, v := range kv {
+		if SecretSettings[k] {
+			v = s.seal(v)
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
 			return err
 		}
@@ -974,11 +971,11 @@ func (s *Store) CreateOIDCUser(ctx context.Context, email, name, sub string) (*U
 func (s *Store) UserNotify(ctx context.Context, userID int64) (json.RawMessage, error) {
 	var raw string
 	err := s.R.QueryRowContext(ctx, `SELECT notify FROM users WHERE id = ?`, userID).Scan(&raw)
-	return json.RawMessage(raw), err
+	return json.RawMessage(s.unsealOr(raw, "{}")), err
 }
 
 func (s *Store) SetUserNotify(ctx context.Context, userID int64, raw json.RawMessage) error {
-	_, err := s.W.ExecContext(ctx, `UPDATE users SET notify = ? WHERE id = ?`, string(raw), userID)
+	_, err := s.W.ExecContext(ctx, `UPDATE users SET notify = ? WHERE id = ?`, s.seal(string(raw)), userID)
 	return err
 }
 
@@ -996,7 +993,7 @@ func (s *Store) NotifyUsers(ctx context.Context) (map[int64]json.RawMessage, err
 		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
-		out[id] = json.RawMessage(raw)
+		out[id] = json.RawMessage(s.unsealOr(raw, "{}"))
 	}
 	return out, rows.Err()
 }

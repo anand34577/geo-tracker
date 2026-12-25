@@ -483,8 +483,7 @@ func (s *Store) SetRetention(ctx context.Context, userID int64, days int) error 
 }
 
 // ApplyRetention deletes each user's raw points older than their retention period.
-// Derived visits and trips are deliberately left alone (no rebuild is triggered): they were
-// computed while the points existed and stay correct. A manual full rebuild would drop them.
+// The visits and trips made from them stay, also through later rebuilds (see rebuild.go).
 func (s *Store) ApplyRetention(ctx context.Context) (int64, error) {
 	rows, err := s.R.QueryContext(ctx, `SELECT id, retention_days FROM users WHERE retention_days > 0`)
 	if err != nil {
@@ -522,10 +521,10 @@ func (s *Store) ApplyRetention(ctx context.Context) (int64, error) {
 func (s *Store) Integrations(ctx context.Context, userID int64) (string, error) {
 	var raw string
 	err := s.R.QueryRowContext(ctx, `SELECT integrations FROM users WHERE id = ?`, userID).Scan(&raw)
-	return raw, err
+	return s.unsealOr(raw, "{}"), err
 }
 
 func (s *Store) SetIntegrations(ctx context.Context, userID int64, raw string) error {
-	_, err := s.W.ExecContext(ctx, `UPDATE users SET integrations = ? WHERE id = ?`, raw, userID)
+	_, err := s.W.ExecContext(ctx, `UPDATE users SET integrations = ? WHERE id = ?`, s.seal(raw), userID)
 	return err
 }

@@ -161,8 +161,7 @@ func (s *Store) RemovedVisits(ctx context.Context, userID, from, to int64) ([]Vi
 // HasVisitsWithoutPoints reports whether raw points no longer reach back to the visits after
 // ts: retention deletes points but keeps the visits made from them.
 func (s *Store) HasVisitsWithoutPoints(ctx context.Context, userID, ts int64) (found bool, err error) {
-	err = s.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM visits WHERE user_id = ?1 AND end_ts >= ?2
-		AND start_ts < COALESCE((SELECT MIN(ts) FROM points WHERE user_id = ?1), 9e18))`, userID, ts).Scan(&found)
+	err = s.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM visits WHERE user_id = ? AND end_ts >= ? AND NOT `+visitRebuildable+`)`, userID, ts).Scan(&found)
 	return
 }
 
@@ -190,8 +189,19 @@ func (s *Store) RemoveManualVisit(ctx context.Context, userID, start int64) erro
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM points WHERE user_id = ?1 AND device_id IS NULL AND ts BETWEEN ?2 AND ?3
-		AND (lat, lon) = (SELECT lat, lon FROM points WHERE user_id = ?1 AND ts = ?2)`, userID, e.Start, e.EndAt); err != nil {
+	if _, err := dropRebuildable(ctx, tx, userID, e.Start, e.EndAt); err != nil {
+		return err
+	}
+	// Its points may already be gone (retention): then the visit itself is all there is.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM visits WHERE user_id = ? AND start_ts = ?`, userID, e.Start); err != nil {
+		return err
+	}
+	const mine = `user_id = ?1 AND device_id IS NULL AND ts BETWEEN ?2 AND ?3
+		AND (lat, lon) = (SELECT lat, lon FROM points WHERE user_id = ?1 AND ts = ?2)`
+	if err := noteDeleted(ctx, tx, mine, userID, e.Start, e.EndAt); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM points WHERE `+mine, userID, e.Start, e.EndAt); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM visit_edits WHERE user_id = ? AND start_ts = ?`, userID, e.Start); err != nil {

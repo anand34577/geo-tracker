@@ -2,10 +2,12 @@ package store
 
 import "context"
 
-// TOTPSecret returns the user's authenticator secret ("" = two-factor sign-in is off).
+// TOTPSecret returns the user's authenticator secret ("" = two-factor sign-in is off), or ErrSealed.
 func (s *Store) TOTPSecret(ctx context.Context, userID int64) (secret string, err error) {
-	err = s.R.QueryRowContext(ctx, `SELECT totp_secret FROM users WHERE id = ?`, userID).Scan(&secret)
-	return
+	if err = s.R.QueryRowContext(ctx, `SELECT totp_secret FROM users WHERE id = ?`, userID).Scan(&secret); err != nil {
+		return "", err
+	}
+	return s.unseal(secret)
 }
 
 // EnableTwoFactor turns two-factor sign-in on. step is the time step of the code that proved
@@ -24,7 +26,7 @@ func (s *Store) setTwoFactor(ctx context.Context, userID int64, secret string, s
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = ?, totp_step = ? WHERE id = ?`, secret, step, userID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = ?, totp_step = ? WHERE id = ?`, s.seal(secret), step, userID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ?`, userID); err != nil {

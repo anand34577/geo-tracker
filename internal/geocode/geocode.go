@@ -58,7 +58,7 @@ func (c *Client) Reverse(ctx context.Context, provider, base string, lat, lon fl
 	case "photon":
 		var r struct {
 			Features []struct {
-				Properties map[string]string `json:"properties"`
+				Properties map[string]any `json:"properties"` // osm_id, extent and others are not strings
 			} `json:"features"`
 		}
 		if err := c.get(ctx, base+"/reverse?"+q.Encode(), &r); err != nil {
@@ -67,14 +67,14 @@ func (c *Client) Reverse(ctx context.Context, provider, base string, lat, lon fl
 		if len(r.Features) == 0 {
 			return &Result{}, nil
 		}
-		p := r.Features[0].Properties
-		street := join(" ", p["street"], p["housenumber"])
-		city := firstOf(p["city"], p["town"], p["village"], p["district"])
+		p := func(k string) string { s, _ := r.Features[0].Properties[k].(string); return s }
+		street := join(" ", p("street"), p("housenumber"))
+		city := firstOf(p("city"), p("town"), p("village"), p("district"))
 		return &Result{
-			Name:        firstOf(p["name"], street, city),
+			Name:        firstOf(p("name"), street, city),
 			Address:     join(", ", street, city),
 			City:        city,
-			CountryCode: strings.ToUpper(p["countrycode"]),
+			CountryCode: strings.ToUpper(p("countrycode")),
 		}, nil
 	}
 	return nil, fmt.Errorf("unknown geocoder %q", provider)
